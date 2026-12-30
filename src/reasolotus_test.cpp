@@ -386,3 +386,33 @@ TEST_F(ReaSolotusTest, SecondInitKeepsTheSendToMixOfATrackInTheMixFolder)
     EXPECT_TRUE(FindFakeSend(kick, mix));
     EXPECT_EQ(CountFakeSends(kick), 2);
 }
+
+TEST_F(ReaSolotusTest, InitReplacesNestedFoldersWithSends)
+{
+    OpenFakeProject();
+    FakeTrack* p = AddFakeTrack("P", 1);
+    FakeTrack* q = AddFakeTrack("Q", 1);
+    FakeTrack* x = AddFakeTrack("X", -2);
+    FakeTrack* y = AddFakeTrack("Y");
+    ASSERT_EQ(GetFakeParent(x), q);
+    ASSERT_EQ(GetFakeParent(q), p);
+    ASSERT_FALSE(GetFakeParent(y));
+
+    initialize();
+    std::string order;
+    for (const std::unique_ptr<FakeTrack>& track : fakeReaper.activeProject->tracks)
+    {
+        SCOPED_TRACE(track->name);
+        order += track->name + " ";
+        EXPECT_FALSE(GetFakeParent(track.get()));
+        EXPECT_EQ(track->sendsToParent, track.get() == solo);
+    }
+    EXPECT_EQ(order, "Solo Mix P Q X Y ");
+    EXPECT_TRUE(FindFakeSend(x, q));
+    EXPECT_TRUE(FindFakeSend(x, solo));
+    EXPECT_FALSE(FindFakeSend(x, mix));
+    EXPECT_TRUE(FindFakeSend(q, p));
+    EXPECT_FALSE(FindFakeSend(q, mix));
+    EXPECT_TRUE(FindFakeSend(p, mix));
+    EXPECT_TRUE(FindFakeSend(y, mix));
+}

@@ -276,7 +276,6 @@ int CreateManagedSend(MediaTrack* sendTrack, MediaTrack* receiveTrack)
 
 void Organize()
 {
-    MediaTrack* master = GetMasterTrack(0);
     MediaTrack* mixbus = GetMixbus();
     MediaTrack* solobus = GetSolobus();
     bool folderFound = false;
@@ -292,7 +291,7 @@ void Organize()
         if (GetTrackNumSends(tr, 1) > 0)
             SetMediaTrackInfo_Value(tr, "B_SOLO_DEFEAT", 1);
 
-        if (!HasSend(tr, solobus) && tr != solobus && tr != master)
+        if (!HasSend(tr, solobus) && tr != solobus)
         {
             int j = CreateManagedSend(tr, solobus);
             SetTrackSendInfo_Value(tr, 0, j, "B_MUTE", (tr == mixbus) ? 0 : 1);
@@ -318,18 +317,15 @@ void Organize()
         }
 
         if (parent != nullptr)
-        {
             folderFound = true;
-            int parentIdx = (int)GetMediaTrackInfo_Value(parent, "IP_TRACKNUMBER");
-
-            SetOnlyTrackSelected(tr);
-            ReorderSelectedTracks(parentIdx - 1, 0);
-            SetTrackSelected(tr, false);
-        }
 
         if (tr != solobus)
             SetMediaTrackInfo_Value(tr, "B_MAINSEND", 0);
     }
+
+    // Only now, since a folder that is closed too early hides the parent of the tracks in it.
+    for (int i = 0; i < trackCount && folderFound; i++)
+        SetMediaTrackInfo_Value(GetTrack(0, i), "I_FOLDERDEPTH", 0);
 
     SetMediaTrackInfo_Value(mixbus, "B_SOLO_DEFEAT", 1);
     SetMediaTrackInfo_Value(solobus, "B_SOLO_DEFEAT", 1);
