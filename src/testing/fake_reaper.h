@@ -57,9 +57,8 @@ struct FakeRegistration
 // Models what the comments of the REAPER SDK say, and what REAPER 7.86 does:
 // - A new send is unmuted, post-fader and stereo, and the sends of a track are in the order of their target tracks.
 // - Loading the plugin and a change of the tracks, folders, sends, or active project call SetTrackListChange() and then
-//   repeat the mute and
-//   solo state of every track, also while the plugin is still in the API call that made the change. A new active
-//   project repeats the states once before that, too.
+//   repeat the mute and solo state of every track, also while the plugin is still in the API call that made the change.
+//   A new active project repeats the states once before that, too.
 // These are assumptions:
 // - A track can't send to itself.
 // - ReorderSelectedTracks() moves the children of a folder with it, puts a track in the folder of the track that it

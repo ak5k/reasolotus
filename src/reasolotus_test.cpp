@@ -389,16 +389,31 @@ TEST_F(ReaSolotusTest, SecondInitKeepsTheSendToMixOfATrackInTheMixFolder)
     EXPECT_EQ(CountFakeSends(kick), 2);
 }
 
+TEST_F(ReaSolotusTest, SecondInitSendsATrackInTheSoloFolderToMix)
+{
+    initialize();
+    FakeTrack* bass = AddFakeTrack("Bass");
+    solo->folderDepth = 1;
+    snare->folderDepth = -1;
+    ASSERT_EQ(GetFakeParent(snare), solo);
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(GetFakeParent(snare));
+    EXPECT_TRUE(FindFakeSend(snare, mix));
+    EXPECT_TRUE(FindFakeSend(bass, mix));
+    EXPECT_TRUE(FindFakeSend(snare, solo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(mix, solo)->isMuted);
+}
+
 TEST_F(ReaSolotusTest, InitReplacesNestedFoldersWithSends)
 {
     OpenFakeProject();
-    FakeTrack* p = AddFakeTrack("P", 1);
-    FakeTrack* q = AddFakeTrack("Q", 1);
-    FakeTrack* x = AddFakeTrack("X", -2);
-    FakeTrack* y = AddFakeTrack("Y");
-    ASSERT_EQ(GetFakeParent(x), q);
-    ASSERT_EQ(GetFakeParent(q), p);
-    ASSERT_FALSE(GetFakeParent(y));
+    FakeTrack* outer = AddFakeTrack("Outer", 1);
+    FakeTrack* inner = AddFakeTrack("Inner", 1);
+    FakeTrack* child = AddFakeTrack("Child", -2);
+    FakeTrack* next = AddFakeTrack("Next");
+    ASSERT_EQ(GetFakeParent(child), inner);
+    ASSERT_EQ(GetFakeParent(inner), outer);
+    ASSERT_FALSE(GetFakeParent(next));
 
     initialize();
     std::string order;
@@ -409,14 +424,14 @@ TEST_F(ReaSolotusTest, InitReplacesNestedFoldersWithSends)
         EXPECT_FALSE(GetFakeParent(track.get()));
         EXPECT_EQ(track->sendsToParent, track.get() == solo);
     }
-    EXPECT_EQ(order, "Solo Mix P Q X Y ");
-    EXPECT_TRUE(FindFakeSend(x, q));
-    EXPECT_TRUE(FindFakeSend(x, solo));
-    EXPECT_FALSE(FindFakeSend(x, mix));
-    EXPECT_TRUE(FindFakeSend(q, p));
-    EXPECT_FALSE(FindFakeSend(q, mix));
-    EXPECT_TRUE(FindFakeSend(p, mix));
-    EXPECT_TRUE(FindFakeSend(y, mix));
+    EXPECT_EQ(order, "Solo Mix Outer Inner Child Next ");
+    EXPECT_TRUE(FindFakeSend(child, inner));
+    EXPECT_TRUE(FindFakeSend(child, solo));
+    EXPECT_FALSE(FindFakeSend(child, mix));
+    EXPECT_TRUE(FindFakeSend(inner, outer));
+    EXPECT_FALSE(FindFakeSend(inner, mix));
+    EXPECT_TRUE(FindFakeSend(outer, mix));
+    EXPECT_TRUE(FindFakeSend(next, mix));
 }
 
 TEST_F(ReaSolotusTest, SoloKeepsTheChannelsOfTheSendToMix)
