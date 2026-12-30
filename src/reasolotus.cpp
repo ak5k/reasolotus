@@ -2,10 +2,8 @@
 
 #include <algorithm>
 #include <limits>
-#include <set>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string>
 #include <string>
 #include <string.h>
 #include <vector>
@@ -34,6 +32,8 @@ struct MutedSend
 
 enum
 {
+    TRACK_MUTED = 8, // as in GetTrackState()
+    TRACK_SOLOED = 16,
     GUID_LENGTH = 38
 };
 
@@ -45,7 +45,6 @@ struct ReaSolotusState
     // REAPER calls the plugin back from inside its API functions. Everything runs on its main thread, so this is enough
     // to ignore those calls.
     bool isBusy{false};
-    std::set<MediaTrack*> soloQueue{};
     std::vector<MutedSend> mutedSends{}; // of listProject
     ReaProject* listProject{};           // null when the list has to be loaded
     std::string listText{};
@@ -120,27 +119,34 @@ bool HasSend(MediaTrack* src, MediaTrack* dst)
     return res;
 }
 
-MediaTrack* FindTrackByStoredGuid(const char* extStateKey)
+static bool IsSameGuid(const GUID* a, const GUID* b)
 {
-    char storedGuid[BUFSIZ]{};
-    GetProjExtState(0, EXTNAME, extStateKey, storedGuid, BUFSIZ);
+    return !memcmp(a, b, sizeof(GUID));
+}
 
-    for (int i = 0; i < GetNumTracks(); i++)
+// Null stands for the active project, as in REAPER's API.
+MediaTrack* FindTrackByStoredGuid(ReaProject* project, const char* extStateKey)
+{
+    char storedText[64] = "";
+    GetProjExtState(project, EXTNAME, extStateKey, storedText, sizeof(storedText));
+    if (!storedText[0])
+        return nullptr;
+
+    GUID storedGuid = {};
+    stringToGuid(storedText, &storedGuid);
+    for (int i = 0; i < CountTracks(project); i++)
     {
-        MediaTrack* track = GetTrack(0, i);
-        GUID* guid = GetTrackGUID(track);
-        char trackGuid[BUFSIZ]{};
-        guidToString(guid, trackGuid);
-        if (std::string(storedGuid) == trackGuid)
+        MediaTrack* track = GetTrack(project, i);
+        if (IsSameGuid(GetTrackGUID(track), &storedGuid))
             return track;
     }
 
     return nullptr;
 }
 
-MediaTrack* GetMixbus()
+MediaTrack* GetMixbus(ReaProject* project)
 {
-    return FindTrackByStoredGuid("Mix");
+    return FindTrackByStoredGuid(project, "Mix");
 }
 
 void CreateMixBus(MediaTrack* res)
@@ -164,9 +170,9 @@ void CreateMixBus(MediaTrack* res)
     SetProjExtState(0, EXTNAME, "Mix", guidText);
 }
 
-MediaTrack* GetSolobus()
+MediaTrack* GetSolobus(ReaProject* project)
 {
-    return FindTrackByStoredGuid("Solo");
+    return FindTrackByStoredGuid(project, "Solo");
 }
 
 void CreateSoloBus(MediaTrack* res)
@@ -287,8 +293,8 @@ int CreateManagedSend(MediaTrack* sendTrack, MediaTrack* receiveTrack)
 
 void Organize()
 {
-    MediaTrack* mixbus = GetMixbus();
-    MediaTrack* solobus = GetSolobus();
+    MediaTrack* mixbus = GetMixbus(nullptr);
+    MediaTrack* solobus = GetSolobus(nullptr);
     bool folderFound = false;
     int trackCount = GetNumTracks();
 
@@ -347,67 +353,42 @@ void Organize()
     SNM_SetIntConfigVar("soloip", 0);
 }
 
-void DoSolo()
+// The flags that GetTrackState() gives. A track counts as neither muted nor soloed while the plugin is off.
+static int GetTrackFlags(MediaTrack* track)
 {
-    auto* solobus = GetSolobus();
-    auto* mixbus = GetMixbus();
+    int flags = 0;
+    GetTrackState(track, &flags);
+    return state->enabled ? flags : 0;
+}
 
-    if (!solobus || !mixbus)
-    {
-        ShowConsoleMsg("ReaSolotus: Initialize project \n");
+// Monitors the soloed tracks, or Mix when there are none.
+static void UpdateSolo(ReaProject* project)
+{
+    MediaTrack* mixbus = GetMixbus(project);
+    MediaTrack* solobus = GetSolobus(project);
+    if (!mixbus || !solobus)
         return;
-    }
-
-    PreventUIRefresh(1);
 
     SanitizeSoloBusChannels(mixbus, solobus);
-
     SanitizeSendToBus(mixbus, solobus);
 
-    bool hasRelevantSolo = !state->soloQueue.empty();
-    bool isMixbusSoloed = state->soloQueue.count(mixbus) > 0;
-
-    for (auto* tr : state->soloQueue)
+    bool isAnySoloed = false;
+    for (int i = 0; i < CountTracks(project) && !isAnySoloed; i++)
     {
-        SanitizeSendToBus(tr, solobus);
-
-        for (int i = 0; i < GetTrackNumSends(tr, 0); i++)
-        {
-            auto dst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(tr, 0, i, "P_DESTTRACK");
-            if (dst == solobus)
-                SetTrackSendInfo_Value(tr, 0, i, "B_MUTE", 0);
-        }
+        MediaTrack* track = GetTrack(project, i);
+        isAnySoloed = track != solobus && (GetTrackFlags(track) & TRACK_SOLOED) != 0;
     }
 
     for (int i = 0; i < GetTrackNumSends(solobus, -1); i++)
     {
-        auto* src = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(solobus, -1, i, "P_SRCTRACK");
-        if (state->soloQueue.count(src) == 0 && src != mixbus)
-        {
-            auto isMuted = (bool)GetTrackSendInfo_Value(solobus, -1, i, "B_MUTE");
-            if (!isMuted)
-                SetTrackSendInfo_Value(solobus, -1, i, "B_MUTE", 1);
-        }
+        MediaTrack* source = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(solobus, -1, i, "P_SRCTRACK");
+        bool isMonitored = (GetTrackFlags(source) & TRACK_SOLOED) != 0 || (source == mixbus && !isAnySoloed);
+        if (isMonitored)
+            SanitizeSendToBus(source, solobus);
+        bool isMuted = GetTrackSendInfo_Value(solobus, -1, i, "B_MUTE") != 0;
+        if (isMuted == isMonitored)
+            SetTrackSendInfo_Value(solobus, -1, i, "B_MUTE", !isMonitored);
     }
-
-    for (int i = 0; i < GetTrackNumSends(mixbus, 0); i++)
-    {
-        auto* dst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(mixbus, 0, i, "P_DESTTRACK");
-        if (dst == solobus)
-        {
-            auto isMuted = (bool)GetTrackSendInfo_Value(mixbus, 0, i, "B_MUTE");
-            if (isMuted && !hasRelevantSolo)
-                SetTrackSendInfo_Value(mixbus, 0, i, "B_MUTE", 0);
-            else if (!isMuted && hasRelevantSolo && !isMixbusSoloed)
-                SetTrackSendInfo_Value(mixbus, 0, i, "B_MUTE", 1);
-        }
-    }
-    PreventUIRefresh(-1);
-}
-
-static bool IsSameGuid(const GUID* a, const GUID* b)
-{
-    return !memcmp(a, b, sizeof(GUID));
 }
 
 static void StoreMutedSends(ReaProject* project)
@@ -559,42 +540,57 @@ static void RestoreSends(ReaProject* project, MediaTrack* track)
         StoreMutedSends(project);
 }
 
-void DoMute(MediaTrack* tr, bool mute)
+// Brings the sends in line with the muted and soloed tracks.
+static void UpdateProject(ReaProject* project)
 {
-    auto* solobus = GetSolobus();
+    MediaTrack* solobus = GetSolobus(project);
     if (!solobus)
-    {
-        ShowConsoleMsg("ReaSolotus: Initialize project \n");
         return;
-    }
 
     PreventUIRefresh(1);
-    if (mute)
-        MuteSends(EnumProjects(-1, nullptr, 0), tr, solobus);
-    else
-        RestoreSends(EnumProjects(-1, nullptr, 0), tr);
+    state->listProject = nullptr;
+    int trackCount = CountTracks(project);
+    for (int i = 0; i < trackCount; i++)
+    {
+        MediaTrack* track = GetTrack(project, i);
+        if (GetTrackFlags(track) & TRACK_MUTED)
+            MuteSends(project, track, solobus);
+        else
+            RestoreSends(project, track);
+    }
+    UpdateSolo(project);
     PreventUIRefresh(-1);
 }
 
-void ShutDown();
+static void Toggle()
+{
+    state->enabled = !state->enabled;
+    for (int i = 0; EnumProjects(i, nullptr, 0); i++)
+        UpdateProject(EnumProjects(i, nullptr, 0));
+
+    if (state->enabled && (!GetMixbus(nullptr) || !GetSolobus(nullptr)))
+        ShowConsoleMsg("ReaSolotus: Initialize project \n");
+}
 
 void Initialize()
 {
     Undo_BeginBlock();
 
-    MediaTrack* mixbus = GetMixbus();
-    MediaTrack* solobus = GetSolobus();
+    MediaTrack* mixbus = GetMixbus(nullptr);
+    MediaTrack* solobus = GetSolobus(nullptr);
     if (!mixbus)
         CreateMixBus(mixbus);
     if (!solobus)
         CreateSoloBus(solobus);
 
-    mixbus = GetMixbus();
-    solobus = GetSolobus();
+    mixbus = GetMixbus(nullptr);
+    solobus = GetSolobus(nullptr);
 
     Organize();
     SanitizeSoloBusChannels(mixbus, solobus);
     SanitizeAllSendsToBuses(mixbus, solobus);
+    UpdateProject(EnumProjects(-1, nullptr, 0));
+
     Undo_EndBlock("ReaSolotus Init", -1);
 
     ShowConsoleMsg("ReaSolotus: Remember to set output for Mix bus. Master is the solo/control room/phones output.\n");
@@ -619,13 +615,7 @@ CommandHook(KbdSectionInfo* sec, const int command, const int val, const int val
     if (command == state->initCommandId)
         Initialize();
     else
-    {
-        state->listProject = nullptr;
-        LoadMutedSends(EnumProjects(-1, nullptr, 0));
-        state->enabled = !state->enabled;
-        if (!state->enabled)
-            ShutDown();
-    }
+        Toggle();
     if (state->hasDamagedList)
         ShowConsoleMsg("ReaSolotus: The list of muted sends was damaged. Check the sends of muted tracks.\n");
     state->hasDamagedList = false;
@@ -674,43 +664,30 @@ public:
 
     void SetSurfaceSolo(MediaTrack* trackid, bool solo) override
     {
-        if (!state || state->isBusy || state->enabled == 0)
-            return;
-
-        auto* master = GetMasterTrack(0);
-        auto* solobus = GetSolobus();
-        if (trackid != master)
+        (void)solo;
+        if (!state || state->isBusy || !state->enabled || trackid != GetMasterTrack(nullptr))
             return;
 
         state->isBusy = true;
-        state->soloQueue.clear();
-        if (solo)
-        {
-            for (int i = 0; i < GetNumTracks(); i++)
-            {
-                auto* tr = GetTrack(0, i);
-                int trackState{};
-                (void)GetTrackState(tr, &trackState);
-                if ((trackState & 16) && tr != solobus)
-                    state->soloQueue.insert(tr);
-            }
-        }
-
-        DoSolo();
+        PreventUIRefresh(1);
+        UpdateSolo(nullptr);
+        PreventUIRefresh(-1);
         state->isBusy = false;
     }
 
     void SetSurfaceMute(MediaTrack* trackid, bool mute) override
     {
-        if (!state || state->isBusy || state->enabled == 0)
-            return;
-
-        auto* master = GetMasterTrack(0);
-        if (trackid == master)
+        if (!state || state->isBusy || !state->enabled || trackid == GetMasterTrack(nullptr))
             return;
 
         state->isBusy = true;
-        DoMute(trackid, mute);
+        PreventUIRefresh(1);
+        ReaProject* project = EnumProjects(-1, nullptr, 0);
+        if (!mute)
+            RestoreSends(project, trackid);
+        else if (MediaTrack* solobus = GetSolobus(project))
+            MuteSends(project, trackid, solobus);
+        PreventUIRefresh(-1);
         state->isBusy = false;
     }
 };
@@ -749,22 +726,6 @@ void Unregister()
 
     delete state;
     state = nullptr;
-}
-
-void ShutDown()
-{
-    auto* solobus = GetSolobus();
-    for (int i = 0; i < GetNumTracks(); i++)
-    {
-        auto* tr = GetTrack(0, i);
-        DoMute(tr, false);
-        for (int i = 0; i < GetTrackNumSends(tr, 0); i++)
-        {
-            auto* dst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(tr, 0, i, "P_DESTTRACK");
-            if (dst == solobus)
-                SetTrackSendInfo_Value(tr, 0, i, "B_MUTE", 1);
-        }
-    }
 }
 
 } // namespace reasolotus

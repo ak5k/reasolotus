@@ -245,14 +245,17 @@ TEST_F(ReaSolotusTest, SoloAndMuteChangeNothingWhenTurnedOff)
     EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
 }
 
-TEST_F(ReaSolotusTest, SoloAndMuteAskForInitInANewProject)
+TEST_F(ReaSolotusTest, TurningOnAsksForInitInANewProject)
 {
     RunFakeAction(TOGGLE_ACTION);
-    SoloFakeTrack(kick, true);
-    EXPECT_NE(fakeReaper.console.find("Initialize project"), std::string::npos);
+    EXPECT_EQ(fakeReaper.console, "ReaSolotus: Initialize project \n");
+
     fakeReaper.console.clear();
+    SoloFakeTrack(kick, true);
     MuteFakeTrack(kick, true);
-    EXPECT_NE(fakeReaper.console.find("Initialize project"), std::string::npos);
+    EXPECT_EQ(fakeReaper.console, "");
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_EQ(fakeReaper.console, "");
 }
 
 TEST_F(ReaSolotusTest, MutedTracksMuteTheirSendsExceptToSolo)
@@ -598,6 +601,72 @@ TEST_F(ReaSolotusTest, OpeningAProjectInTheSameTabLoadsItsMutedSends)
     FindFakeSend(snare, mix)->isMuted = true;
     snare->isMuted = true;
     SwitchFakeProject(fakeReaper.activeProject);
+    MuteFakeTrack(snare, false);
+    EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, MixIsMonitoredWhenTurnedOff)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    SoloFakeTrack(kick, true);
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_FALSE(FindFakeSend(mix, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, solo)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, InitMonitorsMixAgain)
+{
+    initialize();
+    FindFakeSend(mix, solo)->isMuted = true; // as 0.3.0 left it when it was turned off
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(FindFakeSend(mix, solo)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, TurningOnFollowsTheTracksThatAreSoloedOrMuted)
+{
+    initialize();
+    SoloFakeTrack(kick, true);
+    MuteFakeTrack(snare, true);
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_FALSE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(mix, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(snare, mix)->isMuted);
+
+    MuteFakeTrack(snare, false);
+    EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, TurningOnAndOffCoversEveryProject)
+{
+    initialize();
+    FakeTrack* firstMix = mix;
+    FakeTrack* firstSolo = solo;
+    RunFakeAction(TOGGLE_ACTION);
+    SoloFakeTrack(kick, true);
+    MuteFakeTrack(snare, true);
+
+    OpenFakeProject();
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_FALSE(FindFakeSend(firstMix, firstSolo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, firstSolo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(snare, firstMix)->isMuted);
+
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_TRUE(FindFakeSend(firstMix, firstSolo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(kick, firstSolo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(snare, firstMix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, InitWhileTurnedOnFollowsTheMutedAndSoloedTracks)
+{
+    RunFakeAction(TOGGLE_ACTION);
+    SoloFakeTrack(kick, true);
+    MuteFakeTrack(snare, true);
+    initialize();
+    EXPECT_FALSE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(mix, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(snare, mix)->isMuted);
     MuteFakeTrack(snare, false);
     EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
 }
