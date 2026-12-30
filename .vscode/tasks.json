@@ -2,20 +2,33 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Configure",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--preset",
+                "windows"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
             "label": "Install plugin (Debug)",
             "type": "shell",
             "command": "cmake",
             "args": [
                 "--build",
-                "build",
+                "--preset",
+                "windows",
                 "--target",
-                "INSTALL",
-                "--config",
-                "Debug"
+                "INSTALL"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
+            "dependsOn": "Configure",
             "problemMatcher": [
                 "$msCompile"
             ],
