@@ -134,7 +134,8 @@ MediaTrack* FindTrackByStoredGuid(ReaProject* project, const char* extStateKey)
 
     GUID storedGuid = {};
     stringToGuid(storedText, &storedGuid);
-    for (int i = 0; i < CountTracks(project); i++)
+    int trackCount = CountTracks(project);
+    for (int i = 0; i < trackCount; i++)
     {
         MediaTrack* track = GetTrack(project, i);
         if (IsSameGuid(GetTrackGUID(track), &storedGuid))
@@ -370,16 +371,17 @@ static void UpdateSolo(ReaProject* project)
         return;
 
     SanitizeSoloBusChannels(mixbus, solobus);
-    SanitizeSendToBus(mixbus, solobus);
 
     bool isAnySoloed = false;
-    for (int i = 0; i < CountTracks(project) && !isAnySoloed; i++)
+    int trackCount = CountTracks(project);
+    for (int i = 0; i < trackCount && !isAnySoloed; i++)
     {
         MediaTrack* track = GetTrack(project, i);
         isAnySoloed = track != solobus && (GetTrackFlags(track) & TRACK_SOLOED) != 0;
     }
 
-    for (int i = 0; i < GetTrackNumSends(solobus, -1); i++)
+    int receiveCount = GetTrackNumSends(solobus, -1);
+    for (int i = 0; i < receiveCount; i++)
     {
         MediaTrack* source = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(solobus, -1, i, "P_SRCTRACK");
         bool isMonitored = (GetTrackFlags(source) & TRACK_SOLOED) != 0 || (source == mixbus && !isAnySoloed);
@@ -565,8 +567,9 @@ static void UpdateProject(ReaProject* project)
 static void Toggle()
 {
     state->enabled = !state->enabled;
-    for (int i = 0; EnumProjects(i, nullptr, 0); i++)
-        UpdateProject(EnumProjects(i, nullptr, 0));
+    SetExtState(EXTNAME, "enabled", state->enabled ? "1" : "0", true);
+    for (int i = 0; ReaProject* project = EnumProjects(i, nullptr, 0); i++)
+        UpdateProject(project);
 
     if (state->enabled && (!GetMixbus(nullptr) || !GetSolobus(nullptr)))
         ShowConsoleMsg("ReaSolotus: Initialize project \n");
@@ -697,6 +700,7 @@ void Register()
     if (!state)
         state = new ReaSolotusState();
 
+    state->enabled = !strcmp(GetExtState(EXTNAME, "enabled"), "1");
     state->commandId = plugin_register("custom_action", &action_registration);
     state->initCommandId = plugin_register("custom_action", &action_init_registration);
 

@@ -299,7 +299,6 @@ TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsAfterARestart)
     UnloadFakePlugin();
 
     ASSERT_EQ(LoadFakePlugin(), 1);
-    RunFakeAction(TOGGLE_ACTION);
     MuteFakeTrack(kick, false);
     EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
 }
@@ -555,7 +554,6 @@ TEST_F(ReaSolotusTest, RemembersTheMutedSendsOfAnotherTab)
     SwitchFakeProject(first);
     UnloadFakePlugin();
     ASSERT_EQ(LoadFakePlugin(), 1);
-    RunFakeAction(TOGGLE_ACTION);
     MuteFakeTrack(kick, true);
     EXPECT_TRUE(FindFakeSend(kick, firstMix)->isMuted);
     for (FakeTrack* track : tracks)
@@ -669,4 +667,31 @@ TEST_F(ReaSolotusTest, InitWhileTurnedOnFollowsTheMutedAndSoloedTracks)
     EXPECT_TRUE(FindFakeSend(snare, mix)->isMuted);
     MuteFakeTrack(snare, false);
     EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, StaysOnOrOffAfterARestart)
+{
+    initialize();
+    EXPECT_EQ(GetFakeToggleState(TOGGLE_ACTION), 0);
+    for (int state : {1, 0})
+    {
+        RunFakeAction(TOGGLE_ACTION);
+        RestartFakeReaper();
+        EXPECT_EQ(GetFakeToggleState(TOGGLE_ACTION), state);
+    }
+}
+
+TEST_F(ReaSolotusTest, StartingTurnedOnAddsNoBuses)
+{
+    RunFakeAction(TOGGLE_ACTION);
+    fakeReaper.console.clear();
+    RestartFakeReaper();
+    OpenFakeProject();
+    FakeTrack* vocals = AddFakeTrack("Vocals");
+    SoloFakeTrack(vocals, true);
+    MuteFakeTrack(vocals, true);
+    EXPECT_EQ(fakeReaper.activeProject->tracks.size(), 1u);
+    EXPECT_EQ(CountFakeSends(vocals), 0);
+    EXPECT_TRUE(vocals->sendsToParent);
+    EXPECT_EQ(fakeReaper.console, "");
 }

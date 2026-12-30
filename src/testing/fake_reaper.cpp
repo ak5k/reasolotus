@@ -555,6 +555,18 @@ static int FakeSetProjExtState(ReaProject* handle, const char* extension, const 
     return (int)state.size();
 }
 
+static const char* FakeGetExtState(const char* extension, const char* key)
+{
+    std::map<std::string, FakeSetting>::const_iterator found =
+        fakeReaper.settings.find(std::string(extension) + "/" + key);
+    return found == fakeReaper.settings.end() ? "" : found->second.value.c_str();
+}
+
+static void FakeSetExtState(const char* extension, const char* key, const char* value, bool isPersistent)
+{
+    fakeReaper.settings[std::string(extension) + "/" + key] = {value, isPersistent};
+}
+
 static void FakeShowConsoleMsg(const char* message)
 {
     if (message[0])
@@ -643,6 +655,7 @@ static const FakeFunction functions[] = {
     FAKE(CountTracks),
     FAKE(CreateTrackSend),
     FAKE(EnumProjects),
+    FAKE(GetExtState),
     FAKE(GetMasterTrack),
     FAKE(GetMediaTrackInfo_Value),
     FAKE(GetNumTracks),
@@ -658,6 +671,7 @@ static const FakeFunction functions[] = {
     FAKE(PreventUIRefresh),
     FAKE(RemoveTrackSend),
     FAKE(ReorderSelectedTracks),
+    FAKE(SetExtState),
     FAKE(SetMediaTrackInfo_Value),
     FAKE(SetOnlyTrackSelected),
     FAKE(SetProjExtState),
@@ -708,12 +722,25 @@ static void ExpectBalancedCalls()
 int LoadFakePlugin()
 {
     reaper_plugin_info_t info = {REAPER_PLUGIN_VERSION, nullptr, Fakeplugin_register, GetFakeFunction};
-    return REAPER_PLUGIN_ENTRYPOINT(nullptr, &info);
+    int result = REAPER_PLUGIN_ENTRYPOINT(nullptr, &info);
+    NotifyTrackListChange();
+    return result;
 }
 
 void UnloadFakePlugin()
 {
     REAPER_PLUGIN_ENTRYPOINT(nullptr, nullptr);
+}
+
+void RestartFakeReaper()
+{
+    UnloadFakePlugin();
+    std::map<std::string, FakeSetting> saved;
+    for (const std::pair<const std::string, FakeSetting>& setting : fakeReaper.settings)
+        if (setting.second.isPersistent)
+            saved.insert(setting);
+    fakeReaper.settings = saved;
+    EXPECT_EQ(LoadFakePlugin(), 1);
 }
 
 FakeProject* OpenFakeProject()

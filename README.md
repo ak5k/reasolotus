@@ -17,6 +17,7 @@
 * Re-running Init re-sanitizes all existing sends to Mix and Solo buses so channel layout changes on the Mix bus are picked up automatically.
 * Tracks are soloed as PFL (post-fx).
 * If no tracks are soloed then Mix is monitored.
+* REAPER remembers whether ReaSolotus is on. Turning it on or off updates every open project.
 
 ![image](https://i.imgur.com/jSFMUHN.gif)
 
