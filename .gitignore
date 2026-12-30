@@ -1,14 +1,5 @@
-*
-!*/
-
-.gitignore
 /build*/
 /_deps/
-
-!/.vscode/**
-!/cmake/**
-!/src/**
-
-!CmakeLists.txt
-!LICENSE
-!README.md
+.DS_Store
+.vs/
+CMakeUserPresets.json
