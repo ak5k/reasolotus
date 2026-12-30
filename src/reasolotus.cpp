@@ -359,7 +359,6 @@ void DoSolo()
     for (auto* tr : state->soloQueue)
     {
         SanitizeSendToBus(tr, solobus);
-        SanitizeSendToBus(tr, mixbus);
 
         for (int i = 0; i < GetTrackNumSends(tr, 0); i++)
         {

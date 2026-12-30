@@ -416,3 +416,15 @@ TEST_F(ReaSolotusTest, InitReplacesNestedFoldersWithSends)
     EXPECT_TRUE(FindFakeSend(p, mix));
     EXPECT_TRUE(FindFakeSend(y, mix));
 }
+
+TEST_F(ReaSolotusTest, SoloKeepsTheChannelsOfTheSendToMix)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    FakeSend* send = FindFakeSend(kick, mix);
+    send->sourceChannels = 1 << 10; // the left channel
+    send->targetChannels = 1;
+    SoloFakeTrack(kick, true);
+    EXPECT_EQ(FindFakeSend(kick, mix)->sourceChannels, 1 << 10);
+    EXPECT_EQ(FindFakeSend(kick, mix)->targetChannels, 1);
+}
