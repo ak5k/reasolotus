@@ -1,9 +1,85 @@
 #include "reasolotus.h"
 
+#include <stdio.h>
+
 #include <WDL/wdltypes.h>
 
 #define REAPERAPI_IMPLEMENT
 #include <reaper_plugin_functions.h>
+
+#define REQUIRED_API(name) {(void**)&name, #name}
+
+struct ApiImport
+{
+    void** pointer;
+    const char* name;
+};
+
+static void ReportMissingFunction(const char* name)
+{
+    char message[256] = "";
+    snprintf(
+        message,
+        sizeof(message),
+        "ReaSolotus is not loaded: this version of REAPER doesn't have the API function \"%s\".\n",
+        name
+    );
+    if (ShowConsoleMsg)
+        ShowConsoleMsg(message);
+    else
+        fputs(message, stderr);
+}
+
+static bool LoadApi(void* (*getFunction)(const char*))
+{
+    if (!getFunction)
+        return false;
+
+    // reaperapi-funcs.sh reports functions that are missing here.
+    const ApiImport imports[] = {
+        REQUIRED_API(ShowConsoleMsg), // first, so that it can report the others
+        REQUIRED_API(CreateTrackSend),
+        REQUIRED_API(GetMasterTrack),
+        REQUIRED_API(GetMediaTrackInfo_Value),
+        REQUIRED_API(GetNumTracks),
+        REQUIRED_API(GetParentTrack),
+        REQUIRED_API(GetProjExtState),
+        REQUIRED_API(GetSetMediaTrackInfo_String),
+        REQUIRED_API(GetTrack),
+        REQUIRED_API(GetTrackGUID),
+        REQUIRED_API(GetTrackNumSends),
+        REQUIRED_API(GetTrackSendInfo_Value),
+        REQUIRED_API(GetTrackState),
+        REQUIRED_API(InsertTrackAtIndex),
+        REQUIRED_API(PreventUIRefresh),
+        REQUIRED_API(RemoveTrackSend),
+        REQUIRED_API(ReorderSelectedTracks),
+        REQUIRED_API(SetMediaTrackInfo_Value),
+        REQUIRED_API(SetOnlyTrackSelected),
+        REQUIRED_API(SetProjExtState),
+        REQUIRED_API(SetTrackSelected),
+        REQUIRED_API(SetTrackSendInfo_Value),
+        REQUIRED_API(Undo_BeginBlock),
+        REQUIRED_API(Undo_EndBlock),
+        REQUIRED_API(get_config_var),
+        REQUIRED_API(get_config_var_string),
+        REQUIRED_API(guidToString),
+        REQUIRED_API(plugin_register),
+        REQUIRED_API(projectconfig_var_addr),
+        REQUIRED_API(projectconfig_var_getoffs),
+    };
+
+    for (const ApiImport& import : imports)
+    {
+        *import.pointer = getFunction(import.name);
+        if (!*import.pointer)
+        {
+            ReportMissingFunction(import.name);
+            return false;
+        }
+    }
+    return true;
+}
 
 extern "C"
 {
@@ -15,7 +91,7 @@ extern "C"
             return 0;
         }
 
-        if (rec->caller_version != REAPER_PLUGIN_VERSION || REAPERAPI_LoadAPI(rec->GetFunc))
+        if (rec->caller_version != REAPER_PLUGIN_VERSION || !LoadApi(rec->GetFunc))
             return 0;
 
         reasolotus::Register();
