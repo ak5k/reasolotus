@@ -48,8 +48,13 @@ struct FakeRegistration
     int commandId; // of an action, otherwise 0
 };
 
-// Models what the comments of the REAPER SDK say. They leave these open, so they are assumptions:
-// - A new send is unmuted, post-fader and stereo, and a track can't send to itself.
+// Models what the comments of the REAPER SDK say, and what REAPER 7.86 does:
+// - A new send is unmuted, post-fader and stereo, and the sends of a track are in the order of their target tracks.
+// - A change of the tracks, folders, sends, or active project calls SetTrackListChange() and then repeats the mute and
+//   solo state of every track, also while the plugin is still in the API call that made the change. A new active
+//   project repeats the states once before that, too.
+// These are assumptions:
+// - A track can't send to itself.
 // - ReorderSelectedTracks() moves the children of a folder with it, puts a track in the folder of the track that it
 //   goes above, and turns a folder without children into a normal track.
 // - The setting "soloip" is global, and not part of the project.
@@ -84,7 +89,8 @@ void* GetFakeFunction(const char* name);
 std::vector<std::string> GetFakeFunctionNames();
 
 // What the user does. The changes are in the active project.
-FakeProject* OpenFakeProject(); // in a new tab, which becomes the active one
+FakeProject* OpenFakeProject();               // in a new tab, which becomes the active one
+void SwitchFakeProject(FakeProject* project); // to its tab
 FakeTrack* AddFakeTrack(const char* name, int folderDepth = 0);
 FakeSend* AddFakeSend(FakeTrack* source, FakeTrack* target); // valid until the next change of the sends
 void SoloFakeTrack(FakeTrack* track, bool isSoloed);

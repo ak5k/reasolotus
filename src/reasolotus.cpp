@@ -1,9 +1,7 @@
 #include "reasolotus.h"
 
 #include <algorithm>
-#include <atomic>
 #include <limits>
-#include <mutex>
 #include <set>
 #include <stdio.h>
 #include <string>
@@ -34,8 +32,9 @@ struct ReaSolotusState
     int commandId{-1};
     int initCommandId{-1};
     int enabled{0};
-    std::atomic_bool callbackGuard{false};
-    std::mutex mutex{};
+    // REAPER calls the plugin back from inside its API functions. Everything runs on its main thread, so this is enough
+    // to ignore those calls.
+    bool isBusy{false};
     std::set<MediaTrack*> soloQueue{};
     std::unordered_map<MediaTrack*, std::vector<MediaTrack*>> mutedSends{};
     std::string projectStateText{};
@@ -607,25 +606,23 @@ CommandHook(KbdSectionInfo* sec, const int command, const int val, const int val
     (void)relmode;
     (void)hwnd;
 
-    if (!state)
+    if (!state || (command != state->initCommandId && command != state->commandId))
         return false;
 
-    if (command == state->initCommandId)
-    {
-        Initialize();
+    if (state->isBusy)
         return true;
-    }
 
-    std::scoped_lock lock(state->mutex);
-    if (command == state->commandId)
+    state->isBusy = true;
+    if (command == state->initCommandId)
+        Initialize();
+    else
     {
         state->enabled = !state->enabled;
         if (!state->enabled)
             ShutDown();
-        return true;
     }
-
-    return false;
+    state->isBusy = false;
+    return true;
 }
 
 int ToggleActionCallback(int command_id)
@@ -633,7 +630,6 @@ int ToggleActionCallback(int command_id)
     if (!state)
         return -1;
 
-    std::scoped_lock lock(state->mutex);
     if (command_id == state->commandId)
         return state->enabled;
 
@@ -663,19 +659,15 @@ public:
 
     void SetSurfaceSolo(MediaTrack* trackid, bool solo) override
     {
-        // to avoid internal recursion
-        if (!state || state->callbackGuard)
+        if (!state || state->isBusy || state->enabled == 0)
             return;
 
-        std::scoped_lock lock(state->mutex);
-        if (state->enabled == 0)
-            return;
         auto* master = GetMasterTrack(0);
         auto* solobus = GetSolobus();
         if (trackid != master)
             return;
 
-        state->callbackGuard = true;
+        state->isBusy = true;
         state->soloQueue.clear();
         if (solo)
         {
@@ -690,25 +682,21 @@ public:
         }
 
         DoSolo();
-        state->callbackGuard = false;
+        state->isBusy = false;
     }
 
     void SetSurfaceMute(MediaTrack* trackid, bool mute) override
     {
-        // to avoid internal recursion
-        if (!state || state->callbackGuard)
+        if (!state || state->isBusy || state->enabled == 0)
             return;
 
-        std::scoped_lock lock(state->mutex);
-        if (state->enabled == 0)
-            return;
         auto* master = GetMasterTrack(0);
         if (trackid == master)
             return;
 
-        state->callbackGuard = true;
+        state->isBusy = true;
         DoMute(trackid, mute);
-        state->callbackGuard = false;
+        state->isBusy = false;
     }
 };
 

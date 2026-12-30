@@ -328,3 +328,11 @@ TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsOfAProjectSavedWithVersion030)
     MuteFakeTrack(snare, false);
     EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
 }
+
+TEST_F(ReaSolotusTest, InitWhileTurnedOnIgnoresTheCallbacksOfItsOwnChanges)
+{
+    RunFakeAction(TOGGLE_ACTION);
+    fakeReaper.console.clear();
+    initialize();
+    EXPECT_EQ(fakeReaper.console.find("Initialize project"), std::string::npos) << fakeReaper.console;
+}
