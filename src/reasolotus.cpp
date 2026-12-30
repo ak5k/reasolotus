@@ -308,17 +308,18 @@ void Organize()
             bool hasOutput = GetMediaTrackInfo_Value(tr, "B_MAINSEND") > 0 || HasSend(tr, mixbus);
             if (hasOutput && !HasSend(tr, target))
                 CreateManagedSend(tr, target);
-        }
 
-        if (parent != nullptr)
-        {
-            folderFound = true;
-            for (int j = 0; j < GetTrackNumSends(tr, 0); j++)
+            for (int j = GetTrackNumSends(tr, 0) - 1; j >= 0 && target != mixbus; j--)
             {
                 MediaTrack* dst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(tr, 0, j, "P_DESTTRACK");
                 if (dst == mixbus)
                     RemoveTrackSend(tr, 0, j);
             }
+        }
+
+        if (parent != nullptr)
+        {
+            folderFound = true;
             int parentIdx = (int)GetMediaTrackInfo_Value(parent, "IP_TRACKNUMBER");
 
             SetOnlyTrackSelected(tr);

@@ -363,3 +363,26 @@ TEST_F(ReaSolotusTest, SecondInitReplacesARestoredParentSendWithTheExistingSendT
     EXPECT_TRUE(FindFakeSend(kick, mix));
     EXPECT_EQ(CountFakeSends(kick), 2);
 }
+
+TEST_F(ReaSolotusTest, SecondInitRemovesEverySendToMixOfATrackInAFolder)
+{
+    initialize();
+    AddFakeSend(snare, mix);
+    kick->folderDepth = 1;
+    snare->folderDepth = -1;
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(FindFakeSend(snare, mix));
+    EXPECT_TRUE(FindFakeSend(snare, kick));
+}
+
+TEST_F(ReaSolotusTest, SecondInitKeepsTheSendToMixOfATrackInTheMixFolder)
+{
+    initialize();
+    mix->folderDepth = 1;
+    kick->folderDepth = -1;
+    ASSERT_EQ(GetFakeParent(kick), mix);
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(GetFakeParent(kick));
+    EXPECT_TRUE(FindFakeSend(kick, mix));
+    EXPECT_EQ(CountFakeSends(kick), 2);
+}
