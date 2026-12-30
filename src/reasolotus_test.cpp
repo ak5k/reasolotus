@@ -336,3 +336,30 @@ TEST_F(ReaSolotusTest, InitWhileTurnedOnIgnoresTheCallbacksOfItsOwnChanges)
     initialize();
     EXPECT_EQ(fakeReaper.console.find("Initialize project"), std::string::npos) << fakeReaper.console;
 }
+
+TEST_F(ReaSolotusTest, SecondInitSendsATrackThatWasMovedIntoAFolderToItsParent)
+{
+    initialize();
+    kick->folderDepth = 1;
+    snare->folderDepth = -1;
+    ASSERT_EQ(GetFakeParent(snare), kick);
+    ASSERT_FALSE(snare->sendsToParent);
+
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(GetFakeParent(snare));
+    EXPECT_FALSE(FindFakeSend(snare, mix));
+    const FakeSend* send = FindFakeSend(snare, kick);
+    ASSERT_TRUE(send);
+    EXPECT_FALSE(send->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, mix));
+}
+
+TEST_F(ReaSolotusTest, SecondInitReplacesARestoredParentSendWithTheExistingSendToMix)
+{
+    initialize();
+    kick->sendsToParent = true;
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(kick->sendsToParent);
+    EXPECT_TRUE(FindFakeSend(kick, mix));
+    EXPECT_EQ(CountFakeSends(kick), 2);
+}

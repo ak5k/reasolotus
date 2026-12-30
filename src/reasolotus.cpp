@@ -97,9 +97,6 @@ bool SNM_SetIntConfigVar(const char* varName, const int newValue)
 bool HasSend(MediaTrack* src, MediaTrack* dst)
 {
     bool res = false;
-    auto* master = GetMasterTrack(0);
-    if (dst == master && (bool)GetMediaTrackInfo_Value(src, "B_MAINSEND") && !GetParentTrack(src))
-        return true;
     for (int i = 0; i < GetTrackNumSends(src, 0); i++)
     {
         auto* p = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(src, 0, i, "P_DESTTRACK");
@@ -295,9 +292,6 @@ void Organize()
         if (GetTrackNumSends(tr, 1) > 0)
             SetMediaTrackInfo_Value(tr, "B_SOLO_DEFEAT", 1);
 
-        if (HasSend(tr, master) && tr != mixbus && tr != solobus && tr != master)
-            CreateManagedSend(tr, mixbus);
-
         if (!HasSend(tr, solobus) && tr != solobus && tr != master)
         {
             int j = CreateManagedSend(tr, solobus);
@@ -307,12 +301,18 @@ void Organize()
 
         MediaTrack* parent = GetParentTrack(tr);
 
+        if (tr != mixbus && tr != solobus)
+        {
+            // A track that sends to Mix from an earlier Init has no parent send anymore.
+            MediaTrack* target = parent != nullptr && parent != solobus ? parent : mixbus;
+            bool hasOutput = GetMediaTrackInfo_Value(tr, "B_MAINSEND") > 0 || HasSend(tr, mixbus);
+            if (hasOutput && !HasSend(tr, target))
+                CreateManagedSend(tr, target);
+        }
+
         if (parent != nullptr)
         {
             folderFound = true;
-            double hasParentSend = GetMediaTrackInfo_Value(tr, "B_MAINSEND");
-            if (!HasSend(tr, parent) && hasParentSend > 0)
-                CreateManagedSend(tr, parent);
             for (int j = 0; j < GetTrackNumSends(tr, 0); j++)
             {
                 MediaTrack* dst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(tr, 0, j, "P_DESTTRACK");
