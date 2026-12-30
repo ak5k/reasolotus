@@ -544,14 +544,6 @@ static void* Fakeget_config_var(const char* name, int* size)
     return isFound ? &fakeReaper.soloInPlace : nullptr;
 }
 
-static bool Fakeget_config_var_string(const char* name, char* text, int size)
-{
-    if (strcmp(name, "soloip") != 0)
-        return false;
-    snprintf(text, size, "%d", fakeReaper.soloInPlace);
-    return true;
-}
-
 static int Fakeprojectconfig_var_getoffs(const char*, int* size)
 {
     *size = 0;
@@ -632,7 +624,6 @@ static const FakeFunction functions[] = {
     FAKE(Undo_BeginBlock),
     FAKE(Undo_EndBlock),
     FAKE(get_config_var),
-    FAKE(get_config_var_string),
     FAKE(guidToString),
     FAKE(plugin_register),
     FAKE(projectconfig_var_addr),

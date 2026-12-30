@@ -336,10 +336,7 @@ void Organize()
     if (folderFound)
         ShowConsoleMsg("ReaSolotus: Folders not supported. Use sends instead. \n");
 
-    char buf[BUFSIZ];
-    if (get_config_var_string("soloip", buf, BUFSIZ) && std::stoi(buf) != 0)
-        SNM_SetIntConfigVar("soloip", 0);
-    ;
+    SNM_SetIntConfigVar("soloip", 0);
 }
 
 void DoSolo()

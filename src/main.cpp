@@ -62,7 +62,6 @@ static bool LoadApi(void* (*getFunction)(const char*))
         REQUIRED_API(Undo_BeginBlock),
         REQUIRED_API(Undo_EndBlock),
         REQUIRED_API(get_config_var),
-        REQUIRED_API(get_config_var_string),
         REQUIRED_API(guidToString),
         REQUIRED_API(plugin_register),
         REQUIRED_API(projectconfig_var_addr),
