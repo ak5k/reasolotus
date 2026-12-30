@@ -104,6 +104,7 @@ int GetFakeToggleState(const char* idStr);
 FakeTrack* FindFakeTrack(const char* name);
 FakeTrack* GetFakeParent(const FakeTrack* track);
 FakeSend* FindFakeSend(const FakeTrack* source, const FakeTrack* target);
+std::string GetFakeSendMutes(const FakeTrack* source, const FakeTrack* target); // "1" or "0" for each send to it
 int CountFakeSends(const FakeTrack* source);
 int GetSourceChannelCount(const FakeSend* send);
 std::string GetFakeGuid(const FakeTrack* track);

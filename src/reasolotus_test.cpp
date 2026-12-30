@@ -428,3 +428,176 @@ TEST_F(ReaSolotusTest, SoloKeepsTheChannelsOfTheSendToMix)
     EXPECT_EQ(FindFakeSend(kick, mix)->sourceChannels, 1 << 10);
     EXPECT_EQ(FindFakeSend(kick, mix)->targetChannels, 1);
 }
+
+TEST_F(ReaSolotusTest, UnmutingRestoresTheRightOneOfTwoSendsToTheSameTrack)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb)->isMuted = true; // by the user
+    AddFakeSend(kick, reverb);
+    RunFakeAction(TOGGLE_ACTION);
+
+    MuteFakeTrack(kick, true);
+    EXPECT_EQ(GetFakeSendMutes(kick, reverb), "11");
+    MuteFakeTrack(kick, false);
+    EXPECT_EQ(GetFakeSendMutes(kick, reverb), "10");
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsFromADamagedList)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb)->isMuted = true;
+    FindFakeSend(kick, mix)->isMuted = true;
+    kick->isMuted = true;
+    std::string* list = &fakeReaper.activeProject->state["ReaSolotus"]["mutedSends"];
+    std::string complete = GetFakeGuid(kick) + ":" + GetFakeGuid(mix) + "," + GetFakeGuid(reverb) + ",;";
+    *list = complete.substr(0, complete.size() - 10); // without the "#" at its end
+
+    fakeReaper.console.clear();
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_NE(fakeReaper.console.find("damaged"), std::string::npos) << fakeReaper.console;
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, reverb)->isMuted);
+
+    fakeReaper.console.clear();
+    RunFakeAction(TOGGLE_ACTION);
+    RunFakeAction(TOGGLE_ACTION);
+    RunFakeAction(INIT_ACTION);
+    EXPECT_EQ(fakeReaper.console.find("damaged"), std::string::npos) << fakeReaper.console;
+}
+
+TEST_F(ReaSolotusTest, StoresMutedSendsSoThatVersion030CanReadThem)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb)->isMuted = true;
+    AddFakeSend(kick, reverb);
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    // That version finds no track for "0" and "1", and skips them.
+    std::string kickTo = GetFakeGuid(kick) + ":";
+    EXPECT_EQ(
+        fakeReaper.activeProject->state["ReaSolotus"]["mutedSends"],
+        kickTo + GetFakeGuid(mix) + ",0,;" + kickTo + GetFakeGuid(reverb) + ",1,;#"
+    );
+}
+
+TEST_F(ReaSolotusTest, IgnoresGarbageInTheListOfMutedSends)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    std::string kickGuid = GetFakeGuid(kick);
+    std::string mixGuid = GetFakeGuid(mix);
+    std::string* list = &fakeReaper.activeProject->state["ReaSolotus"]["mutedSends"];
+    for (const std::string& text : {
+             std::string(":,;,;:#"),
+             std::string("1,2,;#"),
+             mixGuid + ",;#",
+             kickGuid + "#",
+             kickGuid + ":" + mixGuid.substr(0, 37) + "x,99999999999999999999,;#",
+             kickGuid + ":" + std::string(100000, '{') + ",;",
+             std::string(100000, ';'),
+         })
+    {
+        SCOPED_TRACE(text.substr(0, 100));
+        *list = text;
+        SwitchFakeProject(fakeReaper.activeProject);
+        MuteFakeTrack(kick, true);
+        EXPECT_TRUE(FindFakeSend(kick, mix)->isMuted);
+        MuteFakeTrack(kick, false);
+        EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    }
+}
+
+TEST_F(ReaSolotusTest, RemembersTheMutedSendsOfManyTracks)
+{
+    std::vector<FakeTrack*> tracks;
+    for (int i = 0; i < 40; i++)
+        tracks.push_back(AddFakeTrack("Track"));
+    RunFakeAction(TOGGLE_ACTION);
+    initialize();
+    for (FakeTrack* track : tracks)
+        MuteFakeTrack(track, true);
+    for (FakeTrack* track : tracks)
+        AddFakeSend(track, snare); // that the callbacks after it mute, too
+
+    for (FakeTrack* track : tracks)
+    {
+        EXPECT_TRUE(FindFakeSend(track, mix)->isMuted);
+        EXPECT_TRUE(FindFakeSend(track, snare)->isMuted);
+        MuteFakeTrack(track, false);
+        EXPECT_FALSE(FindFakeSend(track, mix)->isMuted);
+        EXPECT_FALSE(FindFakeSend(track, snare)->isMuted);
+    }
+}
+
+TEST_F(ReaSolotusTest, RemembersTheMutedSendsOfAnotherTab)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    FakeProject* first = fakeReaper.activeProject;
+    FakeTrack* firstMix = mix;
+    std::vector<FakeTrack*> tracks;
+    OpenFakeProject();
+    for (int i = 0; i < 40; i++)
+        tracks.push_back(AddFakeTrack("Track"));
+    initialize();
+    FakeProject* second = fakeReaper.activeProject;
+    for (FakeTrack* track : tracks)
+        MuteFakeTrack(track, true);
+
+    SwitchFakeProject(first);
+    UnloadFakePlugin();
+    ASSERT_EQ(LoadFakePlugin(), 1);
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    EXPECT_TRUE(FindFakeSend(kick, firstMix)->isMuted);
+    for (FakeTrack* track : tracks)
+        track->isMuted = false;
+    SwitchFakeProject(second);
+    for (FakeTrack* track : tracks)
+        EXPECT_FALSE(FindFakeSend(track, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, SwitchingTabsKeepsTheMutedSendsOfBoth)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    FakeProject* first = fakeReaper.activeProject;
+    FakeTrack* firstMix = mix;
+
+    OpenFakeProject();
+    FakeTrack* bass = AddFakeTrack("Bass");
+    FakeTrack* vocals = AddFakeTrack("Vocals");
+    initialize();
+    MuteFakeTrack(vocals, true);
+    FakeProject* second = fakeReaper.activeProject;
+    SwitchFakeProject(first);
+    bass->isMuted = true; // so that switching back adds to the list of the second project
+    SwitchFakeProject(second);
+    EXPECT_TRUE(FindFakeSend(bass, mix)->isMuted);
+    MuteFakeTrack(vocals, false);
+    EXPECT_FALSE(FindFakeSend(vocals, mix)->isMuted);
+
+    SwitchFakeProject(first);
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, firstMix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, OpeningAProjectInTheSameTabLoadsItsMutedSends)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    // REAPER keeps the project pointer, so this looks like the same project with other contents.
+    fakeReaper.activeProject->state["ReaSolotus"]["mutedSends"] = GetFakeGuid(snare) + ":" + GetFakeGuid(mix) + ",0,;#";
+    FindFakeSend(snare, mix)->isMuted = true;
+    snare->isMuted = true;
+    SwitchFakeProject(fakeReaper.activeProject);
+    MuteFakeTrack(snare, false);
+    EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
+}

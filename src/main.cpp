@@ -38,7 +38,9 @@ static bool LoadApi(void* (*getFunction)(const char*))
     // reaperapi-funcs.sh reports functions that are missing here.
     const ApiImport imports[] = {
         REQUIRED_API(ShowConsoleMsg), // first, so that it can report the others
+        REQUIRED_API(CountTracks),
         REQUIRED_API(CreateTrackSend),
+        REQUIRED_API(EnumProjects),
         REQUIRED_API(GetMasterTrack),
         REQUIRED_API(GetMediaTrackInfo_Value),
         REQUIRED_API(GetNumTracks),
@@ -66,6 +68,7 @@ static bool LoadApi(void* (*getFunction)(const char*))
         REQUIRED_API(plugin_register),
         REQUIRED_API(projectconfig_var_addr),
         REQUIRED_API(projectconfig_var_getoffs),
+        REQUIRED_API(stringToGuid),
     };
 
     for (const ApiImport& import : imports)

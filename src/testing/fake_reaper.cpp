@@ -111,6 +111,14 @@ static double ToValue(const void* pointer)
     return (double)(uintptr_t)pointer;
 }
 
+static ReaProject* FakeEnumProjects(int index, char*, int)
+{
+    if (index == -1)
+        return (ReaProject*)fakeReaper.activeProject;
+    return index >= 0 && index < (int)fakeReaper.projects.size() ? (ReaProject*)fakeReaper.projects[index].get()
+                                                                 : nullptr;
+}
+
 static MediaTrack* FakeGetMasterTrack(ReaProject* project)
 {
     return (MediaTrack*)&GetProject(project)->master;
@@ -119,6 +127,11 @@ static MediaTrack* FakeGetMasterTrack(ReaProject* project)
 static int FakeGetNumTracks()
 {
     return (int)fakeReaper.activeProject->tracks.size();
+}
+
+static int FakeCountTracks(ReaProject* project)
+{
+    return (int)GetProject(project)->tracks.size();
 }
 
 static MediaTrack* FakeGetTrack(ReaProject* handle, int index)
@@ -161,6 +174,34 @@ static void FakeguidToString(const GUID* guid, char* text)
         data[6],
         data[7]
     );
+}
+
+static void FakestringToGuid(const char* text, GUID* guid)
+{
+    unsigned int values[11] = {};
+    *guid = {};
+    if (sscanf(
+            text,
+            "{%8X-%4X-%4X-%2X%2X-%2X%2X%2X%2X%2X%2X}",
+            &values[0],
+            &values[1],
+            &values[2],
+            &values[3],
+            &values[4],
+            &values[5],
+            &values[6],
+            &values[7],
+            &values[8],
+            &values[9],
+            &values[10]
+        )
+        != 11)
+        return;
+    guid->Data1 = values[0];
+    guid->Data2 = values[1];
+    guid->Data3 = values[2];
+    for (int i = 0; i < 8; i++)
+        guid->Data4[i] = values[i + 3];
 }
 
 static const char* FakeGetTrackState(MediaTrack* handle, int* flags)
@@ -599,7 +640,9 @@ struct FakeFunction
 #define FAKE(name) {#name, (void*)static_cast<decltype(name)>(Fake##name)}
 
 static const FakeFunction functions[] = {
+    FAKE(CountTracks),
     FAKE(CreateTrackSend),
+    FAKE(EnumProjects),
     FAKE(GetMasterTrack),
     FAKE(GetMediaTrackInfo_Value),
     FAKE(GetNumTracks),
@@ -628,6 +671,7 @@ static const FakeFunction functions[] = {
     FAKE(plugin_register),
     FAKE(projectconfig_var_addr),
     FAKE(projectconfig_var_getoffs),
+    FAKE(stringToGuid),
 };
 
 void* GetFakeFunction(const char* name)
@@ -779,6 +823,15 @@ FakeSend* FindFakeSend(const FakeTrack* source, const FakeTrack* target)
         if (send.source == source && send.target == target)
             return &send;
     return nullptr;
+}
+
+std::string GetFakeSendMutes(const FakeTrack* source, const FakeTrack* target)
+{
+    std::string mutes;
+    for (const FakeSend& send : FindProjectOfTrack(source)->sends)
+        if (send.source == source && send.target == target)
+            mutes += send.isMuted ? "1" : "0";
+    return mutes;
 }
 
 int CountFakeSends(const FakeTrack* source)

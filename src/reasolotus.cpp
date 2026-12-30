@@ -4,9 +4,10 @@
 #include <limits>
 #include <set>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string>
 #include <string>
 #include <string.h>
-#include <unordered_map>
 #include <vector>
 
 #include <WDL/wdltypes.h>
@@ -21,14 +22,23 @@ namespace reasolotus
 {
 class ReaSolotus;
 
+// A send that the plugin muted because its source track is muted. The project stores a list of them as
+//   {source}:{target},0,;{source}:{target},1,;#
+// Version 0.3.0 wrote {source}:{target},{target},;# without the indices, and it ignores them.
+struct MutedSend
+{
+    GUID source;
+    GUID target;
+    int index; // among the sends from this source to this target, or -1 for the first muted one
+};
+
+enum
+{
+    GUID_LENGTH = 38
+};
+
 struct ReaSolotusState
 {
-    ReaSolotusState()
-    {
-        projectStateText.reserve(BUFSIZ);
-        projectStateBuffer.resize(BUFSIZ);
-    }
-
     int commandId{-1};
     int initCommandId{-1};
     int enabled{0};
@@ -36,9 +46,10 @@ struct ReaSolotusState
     // to ignore those calls.
     bool isBusy{false};
     std::set<MediaTrack*> soloQueue{};
-    std::unordered_map<MediaTrack*, std::vector<MediaTrack*>> mutedSends{};
-    std::string projectStateText{};
-    std::vector<char> projectStateBuffer{};
+    std::vector<MutedSend> mutedSends{}; // of listProject
+    ReaProject* listProject{};           // null when the list has to be loaded
+    std::string listText{};
+    bool hasDamagedList{false}; // which the user doesn't know yet
     ReaSolotus* csurf{};
 };
 
@@ -394,134 +405,158 @@ void DoSolo()
     PreventUIRefresh(-1);
 }
 
-template <typename T>
-void removeFirst(std::vector<T>& vec, const T& element)
+static bool IsSameGuid(const GUID* a, const GUID* b)
 {
-    auto it = std::find(vec.begin(), vec.end(), element);
-    if (it != vec.end())
-        vec.erase(it);
+    return !memcmp(a, b, sizeof(GUID));
 }
 
-template <typename T>
-bool hasElement(const std::vector<T>& vec, const T& element)
+static void StoreMutedSends(ReaProject* project)
 {
-    return std::find(vec.begin(), vec.end(), element) != vec.end();
-}
-
-void AppendGuidToProjectState(GUID* guid)
-{
-    char buf[BUFSIZ];
-    guidToString(guid, buf);
-    state->projectStateText += buf;
-}
-
-MediaTrack* FindTrackByGuid(const char* guidText, size_t guidLength)
-{
-    for (int i = 0; i < GetNumTracks(); i++)
+    std::string& text = state->listText;
+    text.clear();
+    for (int i = 0; i < (int)state->mutedSends.size(); i++)
     {
-        auto* tr = GetTrack(0, i);
-        auto* g = GetTrackGUID(tr);
-        char buf[BUFSIZ];
-        guidToString(g, buf);
-        if (strlen(buf) == guidLength && !strncmp(buf, guidText, guidLength))
-            return tr;
+        const MutedSend* send = &state->mutedSends[i];
+        char source[64] = "";
+        char target[64] = "";
+        char index[16] = "";
+        guidToString(&send->source, source);
+        guidToString(&send->target, target);
+        if (send->index >= 0)
+            snprintf(index, sizeof(index), "%d,", send->index);
+        text.append(source).append(":").append(target).append(",").append(index).append(";");
     }
-    return nullptr;
+    text += '#';
+    SetProjExtState(project, EXTNAME, "mutedSends", text.c_str());
 }
 
-void SerializeMutedSends()
+// Reads the list of a project, unless it is the one in memory.
+static void LoadMutedSends(ReaProject* project)
 {
-    state->projectStateText.clear();
-    for (const auto& pair : state->mutedSends)
-    {
-        AppendGuidToProjectState(GetTrackGUID(pair.first));
-        state->projectStateText.push_back(':');
-        for (auto* element : pair.second)
-        {
-            AppendGuidToProjectState(GetTrackGUID(element));
-            state->projectStateText.push_back(',');
-        }
-        state->projectStateText.push_back(';');
-    }
-}
-
-void DeserializeMutedSends(const std::string& str)
-{
+    if (state->listProject == project)
+        return;
+    state->listProject = project;
     state->mutedSends.clear();
 
-    size_t entryStart = 0;
-    while (entryStart < str.size())
+    std::string& text = state->listText;
+    int size = BUFSIZ;
+    do
     {
-        size_t entryEnd = str.find(';', entryStart);
-        if (entryEnd == std::string::npos)
-            entryEnd = str.size();
+        size *= 2;
+        text.resize(size);
+        GetProjExtState(project, EXTNAME, "mutedSends", &text[0], size);
+    } while ((int)strlen(text.c_str()) + 1 >= size);
 
-        if (entryEnd == entryStart)
+    GUID source = {};
+    bool hasSource = false;
+    const char* position = text.c_str();
+    while (*position && *position != '#')
+    {
+        int length = (int)strcspn(position, ":,;#");
+        char separator = position[length];
+        GUID guid = {};
+        bool isGuid = length == GUID_LENGTH && position[0] == '{';
+        if (isGuid)
         {
-            entryStart = entryEnd + 1;
-            continue;
+            char guidText[64] = "";
+            memcpy(guidText, position, length);
+            stringToGuid(guidText, &guid);
         }
 
-        size_t keyEnd = str.find(':', entryStart);
-        if (keyEnd == std::string::npos || keyEnd > entryEnd)
+        if (separator == ':')
         {
-            entryStart = entryEnd + 1;
-            continue;
+            source = guid;
+            hasSource = isGuid;
         }
+        else if (isGuid && hasSource)
+            state->mutedSends.push_back({source, guid, -1});
+        else if (position[0] >= '0' && position[0] <= '9' && !state->mutedSends.empty())
+            state->mutedSends.back().index = (int)strtol(position, nullptr, 10);
 
-        MediaTrack* key = FindTrackByGuid(str.c_str() + entryStart, keyEnd - entryStart);
-        if (key == nullptr)
-        {
-            entryStart = entryEnd + 1;
-            continue;
-        }
+        if (separator == ';')
+            hasSource = false;
+        position += length;
+        if (separator && separator != '#')
+            position++;
+    }
 
-        auto& value = state->mutedSends[key];
-        size_t valueStart = keyEnd + 1;
-        while (valueStart < entryEnd)
-        {
-            size_t valueEnd = str.find(',', valueStart);
-            if (valueEnd == std::string::npos || valueEnd > entryEnd)
-                valueEnd = entryEnd;
-
-            MediaTrack* track = FindTrackByGuid(str.c_str() + valueStart, valueEnd - valueStart);
-            if (track != nullptr)
-                value.push_back(track);
-
-            valueStart = valueEnd + 1;
-        }
-
-        entryStart = entryEnd + 1;
+    // The list ends with "#". Without it, the part that is readable stays.
+    if (text[0] && *position != '#')
+    {
+        state->hasDamagedList = true;
+        StoreMutedSends(project);
     }
 }
 
-void StoreStringToProjExtState(const std::string& key, const std::string& str)
+static bool IsMutedSend(const MutedSend* send)
 {
-    state->projectStateText = str;
-    state->projectStateText.push_back('#');
-    SetProjExtState(0, EXTNAME, key.c_str(), state->projectStateText.c_str());
-    state->projectStateText.pop_back();
+    for (int i = 0; i < (int)state->mutedSends.size(); i++)
+        if (IsSameGuid(&state->mutedSends[i].source, &send->source)
+            && IsSameGuid(&state->mutedSends[i].target, &send->target)
+            && state->mutedSends[i].index == send->index)
+            return true;
+    return false;
 }
 
-const std::string& LoadStringFromProjExtState(const std::string& key)
+// Mutes the sends of a track except the ones to Solo, and remembers which ones.
+static void MuteSends(ReaProject* project, MediaTrack* track, MediaTrack* solobus)
 {
-    int bufferSize = (int)state->projectStateBuffer.size();
-    GetProjExtState(0, EXTNAME, key.c_str(), state->projectStateBuffer.data(), bufferSize);
-    state->projectStateText = state->projectStateBuffer.data();
-
-    while (!state->projectStateText.empty() && state->projectStateText.find('#') == std::string::npos)
+    LoadMutedSends(project);
+    bool isChanged = false;
+    int count = GetTrackNumSends(track, 0);
+    for (int i = 0; i < count; i++)
     {
-        state->projectStateBuffer.resize(state->projectStateBuffer.size() * 2);
-        bufferSize = (int)state->projectStateBuffer.size();
-        GetProjExtState(0, EXTNAME, key.c_str(), state->projectStateBuffer.data(), bufferSize);
-        state->projectStateText = state->projectStateBuffer.data();
+        MediaTrack* target = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK");
+        if (target == solobus || GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0)
+            continue;
+
+        MutedSend send = {*GetTrackGUID(track), *GetTrackGUID(target), 0};
+        for (int j = 0; j < i; j++)
+            if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, j, "P_DESTTRACK") == target)
+                send.index++;
+        SetTrackSendInfo_Value(track, 0, i, "B_MUTE", 1);
+        if (IsMutedSend(&send)) // the user unmuted only the send
+            continue;
+        state->mutedSends.push_back(send);
+        isChanged = true;
     }
+    if (isChanged)
+        StoreMutedSends(project);
+}
 
-    size_t endPos = state->projectStateText.find('#');
-    if (endPos != std::string::npos)
-        state->projectStateText.resize(endPos);
+static void UnmuteSend(MediaTrack* track, const MutedSend* send)
+{
+    int index = 0;
+    int count = GetTrackNumSends(track, 0);
+    for (int i = 0; i < count; i++)
+    {
+        MediaTrack* target = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK");
+        if (!IsSameGuid(GetTrackGUID(target), &send->target))
+            continue;
+        if (send->index < 0 ? GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0 : send->index == index)
+        {
+            SetTrackSendInfo_Value(track, 0, i, "B_MUTE", 0);
+            return;
+        }
+        index++;
+    }
+}
 
-    return state->projectStateText;
+// Unmutes the sends that MuteSends() muted.
+static void RestoreSends(ReaProject* project, MediaTrack* track)
+{
+    LoadMutedSends(project);
+    bool isChanged = false;
+    for (int i = (int)state->mutedSends.size() - 1; i >= 0; i--)
+    {
+        if (!IsSameGuid(&state->mutedSends[i].source, GetTrackGUID(track)))
+            continue;
+        UnmuteSend(track, &state->mutedSends[i]);
+        state->mutedSends.erase(state->mutedSends.begin() + i);
+        isChanged = true;
+    }
+    if (isChanged)
+        StoreMutedSends(project);
 }
 
 void DoMute(MediaTrack* tr, bool mute)
@@ -534,34 +569,10 @@ void DoMute(MediaTrack* tr, bool mute)
     }
 
     PreventUIRefresh(1);
-    DeserializeMutedSends(LoadStringFromProjExtState("mutedSends"));
-
-    for (int i = 0; i < GetTrackNumSends(tr, 0); i++)
-    {
-        auto* dst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(tr, 0, i, "P_DESTTRACK");
-        if (dst != solobus)
-        {
-            auto isMuted = (bool)GetTrackSendInfo_Value(tr, 0, i, "B_MUTE");
-            if (!isMuted && mute)
-            {
-                SetTrackSendInfo_Value(tr, 0, i, "B_MUTE", 1);
-                state->mutedSends[tr].push_back(dst);
-            }
-            else if (isMuted && !mute)
-            {
-                auto mutedSendIt = state->mutedSends.find(tr);
-                if (mutedSendIt != state->mutedSends.end() && hasElement(mutedSendIt->second, dst))
-                {
-                    SetTrackSendInfo_Value(tr, 0, i, "B_MUTE", 0);
-                    removeFirst(mutedSendIt->second, dst);
-                    if (mutedSendIt->second.empty())
-                        state->mutedSends.erase(mutedSendIt);
-                }
-            }
-        }
-    }
-    SerializeMutedSends();
-    StoreStringToProjExtState("mutedSends", state->projectStateText);
+    if (mute)
+        MuteSends(EnumProjects(-1, nullptr, 0), tr, solobus);
+    else
+        RestoreSends(EnumProjects(-1, nullptr, 0), tr);
     PreventUIRefresh(-1);
 }
 
@@ -584,7 +595,6 @@ void Initialize()
     Organize();
     SanitizeSoloBusChannels(mixbus, solobus);
     SanitizeAllSendsToBuses(mixbus, solobus);
-
     Undo_EndBlock("ReaSolotus Init", -1);
 
     ShowConsoleMsg("ReaSolotus: Remember to set output for Mix bus. Master is the solo/control room/phones output.\n");
@@ -610,10 +620,15 @@ CommandHook(KbdSectionInfo* sec, const int command, const int val, const int val
         Initialize();
     else
     {
+        state->listProject = nullptr;
+        LoadMutedSends(EnumProjects(-1, nullptr, 0));
         state->enabled = !state->enabled;
         if (!state->enabled)
             ShutDown();
     }
+    if (state->hasDamagedList)
+        ShowConsoleMsg("ReaSolotus: The list of muted sends was damaged. Check the sends of muted tracks.\n");
+    state->hasDamagedList = false;
     state->isBusy = false;
     return true;
 }
@@ -648,6 +663,13 @@ public:
     const char* GetConfigString() override
     {
         return "";
+    }
+
+    // Also comes with every change of the active project.
+    void SetTrackListChange() override
+    {
+        if (state)
+            state->listProject = nullptr;
     }
 
     void SetSurfaceSolo(MediaTrack* trackid, bool solo) override
