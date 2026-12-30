@@ -6,8 +6,8 @@
 * Works by capturing solo commands and managing track routing automatically.
 * 'Hijacks' tracks routed to Main / Master, and reroutes them through Mix and/or Solo bus when soloed/unsoloed.
 * Works in tandem with control surfaces, mouse, and keyboard shortcuts.
-* Folder tracks (parent/child structure) and are currently not supported.
-* WARNING: Flattens existings parent/child structures and replaces parent send with ordinary send.
+* Folder tracks (parent/child structure) are currently not supported.
+* WARNING: Flattens existing parent/child structures and replaces parent send with ordinary send.
 * Manual routing (e.g. grouping) can be done with sends.
 * WARNING: changes REAPER default solo mode to 'ignore-routing'.
 * REAPER Master track is used as control room / headphones output.
@@ -23,3 +23,15 @@
 ## About
 
 Each track gets assigned with a (muted) send to Solo bus. When track is soloed it's listened through this send. Perhaps 'monitoring bus' would be technically more accurate term. Similarly all top level tracks get assigned to Mix bus, which could also be thought of as a 'program out'. This is the routing which ReaSolotus manages automatically resulting in uninterrupted output while being able to monitor individual tracks, and this is also how most live mixing consoles are usually operated.
+
+## Build and test
+
+Needs CMake 3.28 or later. The presets are `windows` (Visual Studio 2026), `macos` and `linux`:
+
+```sh
+cmake --preset linux
+cmake --build --preset linux
+ctest --preset linux -j
+```
+
+`cmake --install build/linux` copies the plug-in to REAPER's resource folder; on Windows and macOS add `--config Debug`.
