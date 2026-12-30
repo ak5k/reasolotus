@@ -1,0 +1,103 @@
+#pragma once
+
+#include <WDL/wdltypes.h>
+//
+#include <reaper_plugin.h>
+
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+struct FakeTrack
+{
+    GUID guid = {};
+    std::string name;
+    int channelCount = 2;
+    int folderDepth = 0; // as I_FOLDERDEPTH: 1 opens a folder, -1 closes one after this track, -2 closes two
+    int solo = 0;        // as I_SOLO
+    bool isMuted = false;
+    bool isSelected = false;
+    bool isSoloDefeated = false;
+    bool sendsToParent = true; // to the master track, when it is not in a folder
+};
+
+struct FakeSend
+{
+    FakeTrack* source;
+    FakeTrack* target;
+    bool isMuted;
+    int mode;           // as I_SENDMODE
+    int sourceChannels; // as I_SRCCHAN
+    int targetChannels; // as I_DSTCHAN
+};
+
+struct FakeProject
+{
+    FakeTrack master;
+    std::vector<std::unique_ptr<FakeTrack>> tracks;
+    std::vector<FakeSend> sends;                                     // in the order of their creation
+    std::map<std::string, std::map<std::string, std::string>> state; // by extension and key
+};
+
+struct FakeRegistration
+{
+    std::string type;
+    void* pointer;
+    int commandId; // of an action, otherwise 0
+};
+
+// Models what the comments of the REAPER SDK say. They leave these open, so they are assumptions:
+// - A new send is unmuted, post-fader and stereo, and a track can't send to itself.
+// - ReorderSelectedTracks() moves the children of a folder with it, puts a track in the folder of the track that it
+//   goes above, and turns a folder without children into a normal track.
+// - The setting "soloip" is global, and not part of the project.
+// A call that breaks a rule of the SDK, or that the fake doesn't model, fails the test.
+struct FakeReaper
+{
+    std::vector<std::unique_ptr<FakeProject>> projects;
+    FakeProject* activeProject = nullptr;
+    std::string console;
+    int soloInPlace = 1; // the default solo mode, 0 ignores routing
+
+    std::set<std::string> missingFunctions; // that this version of REAPER doesn't have
+    std::vector<FakeRegistration> registrations;
+
+    int nextCommandId = 50000;
+    int nextGuid = 1;
+    int refreshPreventionCount = 0;
+    int undoBlockDepth = 0;
+};
+
+extern FakeReaper fakeReaper;
+
+// Starts with one empty project.
+void ResetFakeReaper();
+
+extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(REAPER_PLUGIN_HINSTANCE, reaper_plugin_info_t* rec);
+
+// Call the entry point as REAPER does.
+int LoadFakePlugin();
+void UnloadFakePlugin();
+void* GetFakeFunction(const char* name);
+std::vector<std::string> GetFakeFunctionNames();
+
+// What the user does. The changes are in the active project.
+FakeProject* OpenFakeProject(); // in a new tab, which becomes the active one
+FakeTrack* AddFakeTrack(const char* name, int folderDepth = 0);
+FakeSend* AddFakeSend(FakeTrack* source, FakeTrack* target); // valid until the next change of the sends
+void SoloFakeTrack(FakeTrack* track, bool isSoloed);
+void MuteFakeTrack(FakeTrack* track, bool isMuted);
+void RunFakeAction(const char* idStr);
+
+// The on/off state that the action list shows, or -1 for none
+int GetFakeToggleState(const char* idStr);
+
+// Null when there is none. The sends are valid until the next change of the sends.
+FakeTrack* FindFakeTrack(const char* name);
+FakeTrack* GetFakeParent(const FakeTrack* track);
+FakeSend* FindFakeSend(const FakeTrack* source, const FakeTrack* target);
+int CountFakeSends(const FakeTrack* source);
+int GetSourceChannelCount(const FakeSend* send);
+std::string GetFakeGuid(const FakeTrack* track);

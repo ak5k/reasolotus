@@ -1,0 +1,330 @@
+#include "testing/fake_reaper.h"
+
+#include <gtest/gtest.h>
+
+#define INIT_ACTION   "AK5K_REASOLOTUS_INIT"
+#define TOGGLE_ACTION "AK5K_REASOLOTUS"
+
+class ReaSolotusTest : public testing::Test
+{
+public:
+    void SetUp() override
+    {
+        ResetFakeReaper();
+        kick = AddFakeTrack("Kick");
+        snare = AddFakeTrack("Snare");
+        ASSERT_EQ(LoadFakePlugin(), 1);
+    }
+
+    void TearDown() override
+    {
+        UnloadFakePlugin();
+    }
+
+    void initialize()
+    {
+        RunFakeAction(INIT_ACTION);
+        mix = FindFakeTrack("Mix");
+        solo = FindFakeTrack("Solo");
+        ASSERT_TRUE(mix);
+        ASSERT_TRUE(solo);
+    }
+
+    FakeTrack* kick = nullptr;
+    FakeTrack* snare = nullptr;
+    FakeTrack* mix = nullptr;
+    FakeTrack* solo = nullptr;
+};
+
+TEST_F(ReaSolotusTest, InitPutsTheBusesAboveTheTracks)
+{
+    initialize();
+    const FakeProject* project = fakeReaper.activeProject;
+    ASSERT_EQ(project->tracks.size(), 4u);
+    EXPECT_EQ(project->tracks[0].get(), solo);
+    EXPECT_EQ(project->tracks[1].get(), mix);
+    EXPECT_EQ(project->tracks[2].get(), kick);
+    EXPECT_EQ(project->tracks[3].get(), snare);
+}
+
+TEST_F(ReaSolotusTest, InitSendsTracksToMixInsteadOfMaster)
+{
+    initialize();
+    for (FakeTrack* track : {kick, snare})
+    {
+        SCOPED_TRACE(track->name);
+        EXPECT_FALSE(track->sendsToParent);
+        const FakeSend* send = FindFakeSend(track, mix);
+        ASSERT_TRUE(send);
+        EXPECT_FALSE(send->isMuted);
+        EXPECT_EQ(GetSourceChannelCount(send), 2);
+    }
+}
+
+TEST_F(ReaSolotusTest, InitSendsTracksToSoloMutedAndPostFx)
+{
+    initialize();
+    for (FakeTrack* track : {kick, snare})
+    {
+        SCOPED_TRACE(track->name);
+        const FakeSend* send = FindFakeSend(track, solo);
+        ASSERT_TRUE(send);
+        EXPECT_TRUE(send->isMuted);
+        EXPECT_EQ(send->mode, 3);
+        EXPECT_EQ(CountFakeSends(track), 2);
+    }
+}
+
+TEST_F(ReaSolotusTest, InitMonitorsMixThroughSolo)
+{
+    initialize();
+    const FakeSend* send = FindFakeSend(mix, solo);
+    ASSERT_TRUE(send);
+    EXPECT_FALSE(send->isMuted);
+    EXPECT_FALSE(mix->sendsToParent);
+    EXPECT_TRUE(solo->sendsToParent);
+    EXPECT_EQ(CountFakeSends(mix), 1);
+    EXPECT_EQ(CountFakeSends(solo), 0);
+}
+
+TEST_F(ReaSolotusTest, InitTellsToSetTheOutputOfMix)
+{
+    initialize();
+    EXPECT_NE(fakeReaper.console.find("Remember to set output for Mix bus"), std::string::npos) << fakeReaper.console;
+}
+
+TEST_F(ReaSolotusTest, InitSetsTheSoloModeToIgnoreRouting)
+{
+    initialize();
+    EXPECT_EQ(fakeReaper.soloInPlace, 0);
+}
+
+TEST_F(ReaSolotusTest, SecondInitAddsNoTracksOrSends)
+{
+    initialize();
+    RunFakeAction(INIT_ACTION);
+    EXPECT_EQ(fakeReaper.activeProject->tracks.size(), 4u);
+    EXPECT_EQ(fakeReaper.activeProject->sends.size(), 5u);
+}
+
+TEST_F(ReaSolotusTest, SecondInitAddsNewTracks)
+{
+    initialize();
+    FakeTrack* bass = AddFakeTrack("Bass");
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(bass->sendsToParent);
+    EXPECT_TRUE(FindFakeSend(bass, mix));
+    EXPECT_TRUE(FindFakeSend(bass, solo));
+}
+
+TEST_F(ReaSolotusTest, SecondInitFollowsTheChannelCountOfMix)
+{
+    initialize();
+    mix->channelCount = 4;
+    kick->channelCount = 6;
+    RunFakeAction(INIT_ACTION);
+    EXPECT_EQ(solo->channelCount, 4);
+    EXPECT_EQ(GetSourceChannelCount(FindFakeSend(mix, solo)), 4);
+    EXPECT_EQ(GetSourceChannelCount(FindFakeSend(kick, mix)), 4);
+    EXPECT_EQ(GetSourceChannelCount(FindFakeSend(kick, solo)), 4);
+    EXPECT_EQ(GetSourceChannelCount(FindFakeSend(snare, mix)), 2);
+}
+
+TEST_F(ReaSolotusTest, InitReplacesAFolderWithSends)
+{
+    FakeTrack* drums = AddFakeTrack("Drums", 1);
+    FakeTrack* tom = AddFakeTrack("Tom");
+    FakeTrack* hat = AddFakeTrack("Hat", -1);
+    FakeTrack* bass = AddFakeTrack("Bass");
+    ASSERT_EQ(GetFakeParent(tom), drums);
+    ASSERT_EQ(GetFakeParent(hat), drums);
+    ASSERT_FALSE(GetFakeParent(bass));
+    drums->channelCount = 4;
+    tom->channelCount = 4;
+
+    initialize();
+    for (FakeTrack* track : {tom, hat})
+    {
+        SCOPED_TRACE(track->name);
+        EXPECT_FALSE(GetFakeParent(track));
+        EXPECT_FALSE(track->sendsToParent);
+        EXPECT_TRUE(FindFakeSend(track, drums));
+        EXPECT_TRUE(FindFakeSend(track, solo));
+        EXPECT_FALSE(FindFakeSend(track, mix));
+    }
+    EXPECT_EQ(GetSourceChannelCount(FindFakeSend(tom, drums)), 4);
+    EXPECT_EQ(GetSourceChannelCount(FindFakeSend(hat, drums)), 2);
+    EXPECT_TRUE(FindFakeSend(drums, mix));
+    EXPECT_TRUE(FindFakeSend(bass, mix));
+    EXPECT_NE(fakeReaper.console.find("Folders not supported"), std::string::npos) << fakeReaper.console;
+}
+
+TEST_F(ReaSolotusTest, EachProjectHasItsOwnBuses)
+{
+    initialize();
+    const FakeProject* firstProject = fakeReaper.activeProject;
+    const FakeTrack* firstMix = mix;
+
+    OpenFakeProject();
+    FakeTrack* vocals = AddFakeTrack("Vocals");
+    initialize();
+    EXPECT_NE(mix, firstMix);
+    EXPECT_TRUE(FindFakeSend(vocals, mix));
+    EXPECT_TRUE(FindFakeSend(vocals, solo));
+    EXPECT_EQ(fakeReaper.activeProject->tracks.size(), 3u);
+    EXPECT_EQ(firstProject->tracks.size(), 4u);
+    EXPECT_EQ(firstProject->sends.size(), 5u);
+}
+
+TEST_F(ReaSolotusTest, ActionTogglesOnAndOff)
+{
+    initialize();
+    EXPECT_EQ(GetFakeToggleState(TOGGLE_ACTION), 0);
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_EQ(GetFakeToggleState(TOGGLE_ACTION), 1);
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_EQ(GetFakeToggleState(TOGGLE_ACTION), 0);
+    EXPECT_EQ(GetFakeToggleState(INIT_ACTION), -1);
+}
+
+TEST_F(ReaSolotusTest, SoloedTracksAreMonitoredInsteadOfMix)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    SoloFakeTrack(kick, true);
+    EXPECT_FALSE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(snare, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(mix, solo)->isMuted);
+
+    SoloFakeTrack(snare, true);
+    EXPECT_FALSE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(snare, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(mix, solo)->isMuted);
+
+    // The output of Mix never changes.
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, MixIsMonitoredAgainAfterTheLastUnsolo)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    SoloFakeTrack(kick, true);
+    SoloFakeTrack(snare, true);
+
+    SoloFakeTrack(kick, false);
+    EXPECT_TRUE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(snare, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(mix, solo)->isMuted);
+
+    SoloFakeTrack(snare, false);
+    EXPECT_TRUE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(snare, solo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(mix, solo)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, SoloedMixIsMonitoredTogetherWithSoloedTracks)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    SoloFakeTrack(kick, true);
+    SoloFakeTrack(mix, true);
+    EXPECT_FALSE(FindFakeSend(mix, solo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(snare, solo)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, SoloAndMuteChangeNothingWhenTurnedOff)
+{
+    initialize();
+    SoloFakeTrack(kick, true);
+    MuteFakeTrack(snare, true);
+    EXPECT_TRUE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(mix, solo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, SoloAndMuteAskForInitInANewProject)
+{
+    RunFakeAction(TOGGLE_ACTION);
+    SoloFakeTrack(kick, true);
+    EXPECT_NE(fakeReaper.console.find("Initialize project"), std::string::npos);
+    fakeReaper.console.clear();
+    MuteFakeTrack(kick, true);
+    EXPECT_NE(fakeReaper.console.find("Initialize project"), std::string::npos);
+}
+
+TEST_F(ReaSolotusTest, MutedTracksMuteTheirSendsExceptToSolo)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb);
+    RunFakeAction(TOGGLE_ACTION);
+    SoloFakeTrack(kick, true);
+
+    MuteFakeTrack(kick, true);
+    EXPECT_TRUE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, reverb)->isMuted);
+    EXPECT_FALSE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, UnmutedTracksRestoreOnlyTheSendsThatTheyMuted)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    FakeTrack* delay = AddFakeTrack("Delay");
+    AddFakeSend(kick, delay)->isMuted = true;
+    AddFakeSend(kick, reverb);
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    MuteFakeTrack(snare, true);
+
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_FALSE(FindFakeSend(kick, reverb)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, delay)->isMuted);
+    EXPECT_TRUE(FindFakeSend(snare, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsAfterARestart)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    UnloadFakePlugin();
+
+    ASSERT_EQ(LoadFakePlugin(), 1);
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsOfAProjectSavedWithVersion030)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb)->isMuted = true;
+    FindFakeSend(kick, mix)->isMuted = true;
+    FindFakeSend(snare, mix)->isMuted = true;
+    kick->isMuted = true;
+    snare->isMuted = true;
+    fakeReaper.activeProject->state["ReaSolotus"]["mutedSends"] = GetFakeGuid(kick)
+                                                                + ":"
+                                                                + GetFakeGuid(mix)
+                                                                + ","
+                                                                + GetFakeGuid(reverb)
+                                                                + ",;"
+                                                                + GetFakeGuid(snare)
+                                                                + ":"
+                                                                + GetFakeGuid(mix)
+                                                                + ",;#";
+
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_FALSE(FindFakeSend(kick, reverb)->isMuted);
+    MuteFakeTrack(snare, false);
+    EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
+}
