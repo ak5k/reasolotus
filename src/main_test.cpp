@@ -42,8 +42,9 @@ TEST(PluginEntryTest, LoadNamesTheFunctionThatReaperLacks)
         fakeReaper.missingFunctions.insert(name);
         EXPECT_EQ(LoadFakePlugin(), 0);
         EXPECT_TRUE(fakeReaper.registrations.empty());
-        if (name != "ShowConsoleMsg") // which reports the others
-            EXPECT_NE(fakeReaper.console.find("\"" + name + "\""), std::string::npos) << fakeReaper.console;
+        // ShowConsoleMsg reports the others, so nothing can report it.
+        std::string reportedName = name == "ShowConsoleMsg" ? "" : "\"" + name + "\"";
+        EXPECT_NE(fakeReaper.console.find(reportedName), std::string::npos) << fakeReaper.console;
         UnloadFakePlugin();
     }
 }
