@@ -426,7 +426,7 @@ static void LoadMutedSends(ReaProject* project)
     do
     {
         size *= 2;
-        text.resize(size);
+        text.assign(size, '\0');
         GetProjExtState(project, EXTNAME, "mutedSends", &text[0], size);
     } while ((int)strlen(text.c_str()) + 1 >= size);
 
