@@ -1,5 +1,4 @@
 /build*/
-/_deps/
 .DS_Store
 .vs/
 CMakeUserPresets.json
