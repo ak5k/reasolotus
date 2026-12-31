@@ -260,6 +260,8 @@ static SendChannels GetParentSendChannels(MediaTrack* track, MediaTrack* parent)
 static int CreateManagedSend(MediaTrack* sendTrack, MediaTrack* receiveTrack, int mode, SendChannels channels)
 {
     int sendIndex = CreateTrackSend(sendTrack, receiveTrack);
+    if (sendIndex < 0)
+        return sendIndex;
     SetSendValue(sendTrack, sendIndex, "D_VOL", 1);
     SetSendValue(sendTrack, sendIndex, "I_SENDMODE", mode);
     SetSendValue(sendTrack, sendIndex, "I_MIDIFLAGS", 0);
@@ -513,9 +515,9 @@ static void UpdateProject(ReaProject* project)
     PreventUIRefresh(-1);
 }
 
-// Whether a track already has a send that does what its parent send does. Without channels it can use any, since Init
-// resets those of the sends to Mix.
-static bool HasReplacedParentSend(MediaTrack* track, MediaTrack* target, const SendChannels* channels)
+// Whether a track has a send that plays its main signal on these channels of the target. Without channels any will do,
+// since Init resets those of the sends to Mix.
+static bool HasMainSend(MediaTrack* track, MediaTrack* target, const SendChannels* channels)
 {
     int sendCount = GetTrackNumSends(track, 0);
     for (int i = 0; i < sendCount; i++)
@@ -562,7 +564,9 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
 {
     bool folderFound = false;
     int trackCount = GetNumTracks();
+    bool keepsFolders = false;
     std::string unroutedTracks;
+    std::string failedTracks;
 
     for (int i = 0; i < trackCount; i++)
     {
@@ -571,34 +575,47 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
         if (GetTrackNumSends(tr, 1) > 0)
             SetMediaTrackInfo_Value(tr, "B_SOLO_DEFEAT", 1);
 
+        bool hasSoloSend = true;
         if (!HasSend(tr, solobus) && tr != solobus)
         {
             // Init sets the channels of all sends to the buses at the end.
             int j = CreateManagedSend(tr, solobus, 3, {0, 0});
-            SetSendValue(tr, j, "B_MUTE", (tr == mixbus) ? 0 : 1);
+            hasSoloSend = j >= 0;
+            if (hasSoloSend)
+                SetSendValue(tr, j, "B_MUTE", (tr == mixbus) ? 0 : 1);
+            else
+                AppendTrack(&failedTracks, i);
         }
 
         MediaTrack* parent = GetParentTrack(tr);
+        if (parent != nullptr)
+            folderFound = true;
 
         if (tr != mixbus && tr != solobus)
         {
-            // A track that sends to Mix from an earlier Init has no parent send anymore.
             MediaTrack* target = parent != nullptr && parent != solobus ? parent : mixbus;
-            bool hasParentSend = GetMediaTrackInfo_Value(tr, "B_MAINSEND") > 0;
-            bool hasOutput = hasParentSend || HasSend(tr, mixbus);
-            // The sends to the old Mix are gone together with it.
-            if (isMixReplaced && !HasOutputBesidesSolo(tr, solobus))
-                hasOutput = true;
             SendChannels channels = {0, 0};
             if (target != mixbus)
                 channels = GetParentSendChannels(tr, target);
-            if (hasParentSend ? !HasReplacedParentSend(tr, target, target == mixbus ? nullptr : &channels)
-                              : hasOutput && !HasSend(tr, target))
-                CreateManagedSend(tr, target, 0, channels);
+
+            // A track that sends to Mix from an earlier Init has no parent send anymore.
+            bool hasOutput = GetMediaTrackInfo_Value(tr, "B_MAINSEND") > 0 || HasMainSend(tr, mixbus, nullptr);
+            // The sends to the old Mix are gone together with it.
+            if (isMixReplaced && !HasOutputBesidesSolo(tr, solobus))
+                hasOutput = true;
             if (isMixNew && !hasOutput)
                 AppendTrack(&unroutedTracks, i);
+            if (hasOutput
+                && !HasMainSend(tr, target, target == mixbus ? nullptr : &channels)
+                && CreateManagedSend(tr, target, 0, channels) < 0)
+            {
+                if (hasSoloSend) // otherwise it is in the list already
+                    AppendTrack(&failedTracks, i);
+                keepsFolders = true;
+                continue; // with the output that it has
+            }
 
-            for (int j = GetTrackNumSends(tr, 0) - 1; j >= 0 && target != mixbus; j--)
+            for (int j = GetTrackNumSends(tr, 0) - 1; j >= 0 && hasOutput && target != mixbus; j--)
             {
                 MediaTrack* dst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(tr, 0, j, "P_DESTTRACK");
                 if (dst == mixbus)
@@ -606,15 +623,12 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
             }
         }
 
-        if (parent != nullptr)
-            folderFound = true;
-
         if (tr != solobus)
             SetMediaTrackInfo_Value(tr, "B_MAINSEND", 0);
     }
 
     // Only now, since a folder that is closed too early hides the parent of the tracks in it.
-    for (int i = 0; i < trackCount && folderFound; i++)
+    for (int i = 0; i < trackCount && folderFound && !keepsFolders; i++)
         SetMediaTrackInfo_Value(GetTrack(0, i), "I_FOLDERDEPTH", 0);
 
     SetMediaTrackInfo_Value(mixbus, "B_SOLO_DEFEAT", 1);
@@ -622,6 +636,11 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
 
     if (folderFound)
         ShowConsoleMsg("ReaSolotus: Folders not supported. Use sends instead. \n");
+    if (!failedTracks.empty())
+    {
+        ShowConsoleMsg("ReaSolotus: REAPER added no send for these tracks. They keep their old output:\n");
+        ShowConsoleMsg(failedTracks.c_str());
+    }
     if (!unroutedTracks.empty())
     {
         ShowConsoleMsg(

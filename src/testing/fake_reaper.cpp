@@ -460,7 +460,7 @@ static int FakeCreateTrackSend(MediaTrack* sourceHandle, MediaTrack* targetHandl
 {
     FakeTrack* source = GetTrackOrFail(sourceHandle);
     FakeTrack* target = GetTrackOrFail(targetHandle);
-    if (!source || !target || source == target)
+    if (!source || !target || source == target || source == fakeReaper.trackWithoutNewSends)
         return -1;
     FakeProject* project = FindProjectOfTrack(source);
     if (project != FindProjectOfTrack(target))

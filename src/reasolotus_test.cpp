@@ -931,3 +931,62 @@ TEST_F(ReaSolotusTest, InitKeepsTheChannelsOfTheParentSend)
         EXPECT_EQ(GetFakeSendMutes(child, parent), "0");
     }
 }
+
+TEST_F(ReaSolotusTest, InitKeepsTheOutputOfATrackThatReaperAddsNoSendsTo)
+{
+    FakeTrack* drums = AddFakeTrack("Drums", 1);
+    FakeTrack* tom = AddFakeTrack("Tom");
+    FakeTrack* hat = AddFakeTrack("Hat", -1);
+    fakeReaper.trackWithoutNewSends = tom;
+    initialize();
+    EXPECT_TRUE(tom->sendsToParent);
+    EXPECT_EQ(GetFakeParent(tom), drums);
+    EXPECT_NE(fakeReaper.console.find(":\n6 Tom\nReaSolotus"), std::string::npos) << fakeReaper.console;
+    EXPECT_FALSE(hat->sendsToParent);
+    EXPECT_TRUE(FindFakeSend(hat, drums));
+    EXPECT_TRUE(FindFakeSend(drums, mix));
+
+    fakeReaper.trackWithoutNewSends = nullptr;
+    fakeReaper.console.clear();
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(tom->sendsToParent);
+    EXPECT_FALSE(GetFakeParent(tom));
+    EXPECT_EQ(GetFakeSendMutes(tom, drums), "0");
+    EXPECT_EQ(GetFakeSendMutes(hat, drums), "0");
+    EXPECT_EQ(fakeReaper.console.find("Tom"), std::string::npos) << fakeReaper.console;
+}
+
+TEST_F(ReaSolotusTest, InitKeepsTheSendToMixOfATrackThatItCannotSendToItsNewParent)
+{
+    initialize();
+    kick->folderDepth = 1;
+    snare->folderDepth = -1;
+    fakeReaper.trackWithoutNewSends = snare;
+    RunFakeAction(INIT_ACTION);
+    EXPECT_EQ(GetFakeSendMutes(snare, mix), "0");
+}
+
+TEST_F(ReaSolotusTest, SecondInitAddsTheSendToAParentThatHasOnlyASidechainFromTheTrack)
+{
+    initialize();
+    AddFakeSend(snare, kick)->isMuted = true;
+    kick->folderDepth = 1;
+    snare->folderDepth = -1;
+    RunFakeAction(INIT_ACTION);
+    EXPECT_EQ(GetFakeSendMutes(snare, kick), "10");
+    EXPECT_FALSE(FindFakeSend(snare, mix));
+}
+
+TEST_F(ReaSolotusTest, SecondInitKeepsATrackSilentWhoseSendToMixTheUserMuted)
+{
+    initialize();
+    FindFakeSend(snare, mix)->isMuted = true;
+    RunFakeAction(INIT_ACTION);
+    EXPECT_EQ(GetFakeSendMutes(snare, mix), "1");
+
+    kick->folderDepth = 1;
+    snare->folderDepth = -1;
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(FindFakeSend(snare, kick));
+    EXPECT_EQ(GetFakeSendMutes(snare, mix), "1");
+}

@@ -84,7 +84,8 @@ struct FakeReaper
     bool newTrackSendsToParent = true;
     FakeSend newSend = {nullptr, nullptr, false, 0, 0, 0, 1., 0};
 
-    std::set<std::string> missingFunctions; // that this version of REAPER doesn't have
+    const FakeTrack* trackWithoutNewSends = nullptr; // CreateTrackSend() fails for it
+    std::set<std::string> missingFunctions;          // that this version of REAPER doesn't have
     std::vector<FakeRegistration> registrations;
 
     int nextCommandId = 50000;
