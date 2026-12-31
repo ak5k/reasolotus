@@ -331,14 +331,6 @@ TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsOfAProjectSavedWithVersion030)
     EXPECT_FALSE(FindFakeSend(snare, mix)->isMuted);
 }
 
-TEST_F(ReaSolotusTest, InitWhileTurnedOnIgnoresTheCallbacksOfItsOwnChanges)
-{
-    RunFakeAction(TOGGLE_ACTION);
-    fakeReaper.console.clear();
-    initialize();
-    EXPECT_EQ(fakeReaper.console.find("Initialize project"), std::string::npos) << fakeReaper.console;
-}
-
 TEST_F(ReaSolotusTest, SecondInitSendsATrackThatWasMovedIntoAFolderToItsParent)
 {
     initialize();
@@ -1008,4 +1000,54 @@ TEST_F(ReaSolotusTest, TellsWhenItCannotSetTheSoloMode)
     fakeReaper.hasSoloInPlace = false;
     initialize();
     EXPECT_NE(fakeReaper.console.find("solo mode"), std::string::npos) << fakeReaper.console;
+}
+
+TEST_F(ReaSolotusTest, TellsAtOnceWhenTheListOfMutedSendsIsDamaged)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    std::string* list = &fakeReaper.activeProject->state["ReaSolotus"]["mutedSends"];
+    list->resize(list->size() - 1); // without the "#" at its end
+    fakeReaper.console.clear();
+    SwitchFakeProject(fakeReaper.activeProject);
+    EXPECT_NE(fakeReaper.console.find("damaged"), std::string::npos) << fakeReaper.console;
+
+    fakeReaper.console.clear();
+    SwitchFakeProject(fakeReaper.activeProject);
+    EXPECT_EQ(fakeReaper.console, "");
+}
+
+TEST_F(ReaSolotusTest, InitChangesNoSendsFromTheCallbacksThatItCauses)
+{
+    kick->hardwareOutputCount = 1;
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    SoloFakeTrack(snare, true);
+    initialize();
+    EXPECT_EQ(fakeReaper.nestedSendChanges, 0);
+    EXPECT_TRUE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_FALSE(FindFakeSend(snare, solo)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, InitKeepsTheTrackSelection)
+{
+    snare->isSelected = true;
+    fakeReaper.activeProject->master.isSelected = true;
+    initialize();
+    EXPECT_FALSE(solo->isSelected);
+    EXPECT_FALSE(mix->isSelected);
+    EXPECT_FALSE(kick->isSelected);
+    EXPECT_TRUE(snare->isSelected);
+    EXPECT_TRUE(fakeReaper.activeProject->master.isSelected);
+}
+
+TEST_F(ReaSolotusTest, InitTellsWhenThePluginIsOff)
+{
+    initialize();
+    EXPECT_NE(fakeReaper.console.find("It is off"), std::string::npos) << fakeReaper.console;
+    RunFakeAction(TOGGLE_ACTION);
+    fakeReaper.console.clear();
+    RunFakeAction(INIT_ACTION);
+    EXPECT_EQ(fakeReaper.console.find("It is off"), std::string::npos) << fakeReaper.console;
 }

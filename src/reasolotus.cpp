@@ -45,7 +45,6 @@ struct ReaSolotusState
     std::vector<MutedSend> mutedSends{}; // of listProject
     ReaProject* listProject{};           // null when the list has to be loaded
     std::string listText{};
-    bool hasDamagedList{false}; // which the user doesn't know yet
     ReaSolotus* csurf{};
 };
 
@@ -354,8 +353,8 @@ static void LoadMutedSends(ReaProject* project)
     // The list ends with "#". Without it, the part that is readable stays.
     if (text[0] && *position != '#')
     {
-        state->hasDamagedList = true;
         StoreMutedSends(project);
+        ShowConsoleMsg("ReaSolotus: The list of muted sends was damaged. Check the sends of muted tracks.\n");
     }
 }
 
@@ -589,7 +588,8 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
 
     // Only now, since a folder that is closed too early hides the parent of the tracks in it.
     for (int i = 0; i < trackCount && folderFound && !keepsFolders; i++)
-        SetMediaTrackInfo_Value(GetTrack(0, i), "I_FOLDERDEPTH", 0);
+        if (GetMediaTrackInfo_Value(GetTrack(0, i), "I_FOLDERDEPTH") != 0)
+            SetMediaTrackInfo_Value(GetTrack(0, i), "I_FOLDERDEPTH", 0);
 
     SetMediaTrackInfo_Value(mixbus, "B_SOLO_DEFEAT", 1);
     SetMediaTrackInfo_Value(solobus, "B_SOLO_DEFEAT", 1);
@@ -626,6 +626,14 @@ static void Toggle()
 void Initialize()
 {
     Undo_BeginBlock();
+    PreventUIRefresh(1);
+
+    std::vector<MediaTrack*> selectedTracks; // CreateBus() changes the selection
+    for (int i = 0; i < CountTracks(nullptr); i++)
+        if (GetMediaTrackInfo_Value(GetTrack(nullptr, i), "I_SELECTED") > 0)
+            selectedTracks.push_back(GetTrack(nullptr, i));
+    if (GetMediaTrackInfo_Value(GetMasterTrack(nullptr), "I_SELECTED") > 0)
+        selectedTracks.push_back(GetMasterTrack(nullptr));
 
     char mixGuid[64] = "";
     GetProjExtState(nullptr, EXTNAME, "Mix", mixGuid, sizeof(mixGuid));
@@ -637,6 +645,8 @@ void Initialize()
         mixbus = CreateBus("Mix", false);
     if (!solobus)
         solobus = CreateBus("Solo", true);
+    for (MediaTrack* track : selectedTracks)
+        SetTrackSelected(track, true);
 
     Organize(mixbus, solobus, isMixNew, isMixReplaced);
     SanitizeSoloBusChannels(mixbus, solobus);
@@ -644,9 +654,12 @@ void Initialize()
     UpdateProject(EnumProjects(-1, nullptr, 0));
     SetSoloModeToIgnoreRouting();
 
+    PreventUIRefresh(-1);
     Undo_EndBlock("ReaSolotus Init", -1);
 
     ShowConsoleMsg("ReaSolotus: Remember to set output for Mix bus. Master is the solo/control room/phones output.\n");
+    if (!state->enabled)
+        ShowConsoleMsg("ReaSolotus: It is off. Run the action \"ReaSolotus\" to turn it on.\n");
 }
 
 static bool
@@ -669,9 +682,6 @@ CommandHook(KbdSectionInfo* sec, const int command, const int val, const int val
         Initialize();
     else
         Toggle();
-    if (state->hasDamagedList)
-        ShowConsoleMsg("ReaSolotus: The list of muted sends was damaged. Check the sends of muted tracks.\n");
-    state->hasDamagedList = false;
     state->isBusy = false;
     return true;
 }
@@ -750,14 +760,6 @@ public:
     }
 };
 
-void Register()
-{
-    if (!state)
-        state = new ReaSolotusState();
-
-    state->enabled = !strcmp(GetExtState(EXTNAME, "enabled"), "1");
-    if (state->enabled)
-        SetSoloModeToIgnoreRouting();
 static void RemoveActions()
 {
     if (state->commandId > 0)
@@ -766,11 +768,11 @@ static void RemoveActions()
         plugin_register("-custom_action", &action_init_registration);
 }
 
+void Register()
+{
+    if (!state)
+        state = new ReaSolotusState();
 
-    plugin_register("hookcommand2", (void*)&CommandHook);
-    plugin_register("toggleaction", (void*)&ToggleActionCallback);
-
-    state->csurf = new ReaSolotus();
     state->commandId = plugin_register("custom_action", &action_registration);
     state->initCommandId = plugin_register("custom_action", &action_init_registration);
     if (state->commandId <= 0 || state->initCommandId <= 0)
@@ -782,6 +784,14 @@ static void RemoveActions()
         return;
     }
 
+    state->enabled = !strcmp(GetExtState(EXTNAME, "enabled"), "1");
+    if (state->enabled)
+        SetSoloModeToIgnoreRouting();
+
+    plugin_register("hookcommand2", (void*)&CommandHook);
+    plugin_register("toggleaction", (void*)&ToggleActionCallback);
+
+    state->csurf = new ReaSolotus();
     plugin_register("csurf_inst", state->csurf);
 }
 

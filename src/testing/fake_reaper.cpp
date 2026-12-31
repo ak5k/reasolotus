@@ -101,9 +101,11 @@ static void NotifyAllTracks()
 
 static void NotifyTrackListChange()
 {
+    fakeReaper.notificationDepth++;
     for (IReaperControlSurface* surface : GetSurfaces())
         surface->SetTrackListChange();
     NotifyAllTracks();
+    fakeReaper.notificationDepth--;
 }
 
 static double ToValue(const void* pointer)
@@ -518,6 +520,8 @@ static bool FakeSetTrackSendInfo_Value(MediaTrack* handle, int category, int ind
     FakeSend* send = GetSendOrFail(handle, category, index);
     if (!send)
         return false;
+    if (fakeReaper.isActionRunning && fakeReaper.notificationDepth > 0)
+        fakeReaper.nestedSendChanges++;
     FakeSend changed = *send;
     bool isValid = true;
     if (!strcmp(name, "B_MUTE"))
@@ -847,9 +851,11 @@ void RunFakeAction(const char* idStr)
     typedef bool (*Hook)(KbdSectionInfo*, int, int, int, int, HWND);
     int command = FindCommand(idStr);
     bool isHandled = false;
+    fakeReaper.isActionRunning = true;
     for (const FakeRegistration& registration : fakeReaper.registrations)
         if (registration.type == "hookcommand2" && !isHandled)
             isHandled = ((Hook)registration.pointer)(nullptr, command, 0, 0, 0, nullptr);
+    fakeReaper.isActionRunning = false;
     EXPECT_TRUE(isHandled) << idStr;
     ExpectBalancedCalls();
 }

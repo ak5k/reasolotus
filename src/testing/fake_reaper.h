@@ -92,6 +92,9 @@ struct FakeReaper
     int nextCommandId = 50000;
     int nextGuid = 1;
     int refreshPreventionCount = 0;
+    bool isActionRunning = false;
+    int notificationDepth = 0;
+    int nestedSendChanges = 0; // that the plugin made from callbacks during its own action
     int undoBlockDepth = 0;
 };
 
