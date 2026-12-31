@@ -42,9 +42,8 @@ TEST(PluginEntryTest, LoadNamesTheFunctionThatReaperLacks)
         fakeReaper.missingFunctions.insert(name);
         EXPECT_EQ(LoadFakePlugin(), 0);
         EXPECT_TRUE(fakeReaper.registrations.empty());
-        // ShowConsoleMsg reports the others, so nothing can report it.
-        std::string reportedName = name == "ShowConsoleMsg" ? "" : "\"" + name + "\"";
-        EXPECT_NE(fakeReaper.console.find(reportedName), std::string::npos) << fakeReaper.console;
+        if (name != "ShowConsoleMsg") // which reports the others, so nothing can report it
+            EXPECT_NE(fakeReaper.console.find("\"" + name + "\""), std::string::npos) << fakeReaper.console;
         UnloadFakePlugin();
     }
 }
@@ -63,4 +62,20 @@ TEST(PluginEntryTest, LoadFailsInAnIncompatibleHost)
     reaper_plugin_info_t info = {REAPER_PLUGIN_VERSION + 1, nullptr, nullptr, GetFakeFunction};
     EXPECT_EQ(REAPER_PLUGIN_ENTRYPOINT(nullptr, &info), 0);
     EXPECT_TRUE(fakeReaper.registrations.empty());
+}
+
+TEST(PluginEntryTest, SecondCopyOfThePluginStaysIdle)
+{
+    for (const char* taken : {"AK5K_REASOLOTUS", "AK5K_REASOLOTUS_INIT"})
+    {
+        SCOPED_TRACE(taken);
+        ResetFakeReaper();
+        custom_action_register_t other = {0, taken, "ReaSolotus", nullptr};
+        fakeReaper.registrations.push_back({"custom_action", &other, 1});
+        EXPECT_EQ(LoadFakePlugin(), 1); // REAPER would crash when it quits after a 0
+        EXPECT_EQ(fakeReaper.registrations.size(), 1u);
+        EXPECT_NE(fakeReaper.console.find("already loaded"), std::string::npos) << fakeReaper.console;
+        UnloadFakePlugin();
+        EXPECT_EQ(fakeReaper.registrations.size(), 1u);
+    }
 }

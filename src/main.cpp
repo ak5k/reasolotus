@@ -97,6 +97,6 @@ extern "C"
             return 0;
 
         reasolotus::Register();
-        return 1;
+        return 1; // even if it stays idle, because REAPER 7.86 crashes when it quits after a 0
     }
 }

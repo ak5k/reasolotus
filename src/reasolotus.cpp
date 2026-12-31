@@ -758,13 +758,30 @@ void Register()
     state->enabled = !strcmp(GetExtState(EXTNAME, "enabled"), "1");
     if (state->enabled)
         SetSoloModeToIgnoreRouting();
-    state->commandId = plugin_register("custom_action", &action_registration);
-    state->initCommandId = plugin_register("custom_action", &action_init_registration);
+static void RemoveActions()
+{
+    if (state->commandId > 0)
+        plugin_register("-custom_action", &action_registration);
+    if (state->initCommandId > 0)
+        plugin_register("-custom_action", &action_init_registration);
+}
+
 
     plugin_register("hookcommand2", (void*)&CommandHook);
     plugin_register("toggleaction", (void*)&ToggleActionCallback);
 
     state->csurf = new ReaSolotus();
+    state->commandId = plugin_register("custom_action", &action_registration);
+    state->initCommandId = plugin_register("custom_action", &action_init_registration);
+    if (state->commandId <= 0 || state->initCommandId <= 0)
+    {
+        ShowConsoleMsg("ReaSolotus did not start: another copy of it is already loaded.\n");
+        RemoveActions();
+        delete state;
+        state = nullptr;
+        return;
+    }
+
     plugin_register("csurf_inst", state->csurf);
 }
 
@@ -776,15 +793,9 @@ void Unregister()
     plugin_register("-csurf_inst", state->csurf);
     plugin_register("-toggleaction", (void*)&ToggleActionCallback);
     plugin_register("-hookcommand2", (void*)&CommandHook);
-
-    if (state->commandId > 0)
-        plugin_register("-custom_action", &action_registration);
-    if (state->initCommandId > 0)
-        plugin_register("-custom_action", &action_init_registration);
+    RemoveActions();
 
     delete state->csurf;
-    state->csurf = nullptr;
-
     delete state;
     state = nullptr;
 }
