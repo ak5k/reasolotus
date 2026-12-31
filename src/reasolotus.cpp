@@ -1,7 +1,6 @@
 #include "reasolotus.h"
 
 #include <algorithm>
-#include <limits>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string>
@@ -11,8 +10,6 @@
 #include <WDL/wdltypes.h>
 
 #include <reaper_plugin_functions.h>
-
-#include "configvar.h"
 
 #define EXTNAME "ReaSolotus"
 
@@ -54,55 +51,18 @@ struct ReaSolotusState
 
 ReaSolotusState* state{};
 
-// from SWS/SNM extension
-/******************************************************************************
-/ SnM_Util.cpp
-/
-/ Copyright (c) 2012 and later Jeffos
-/
-/
-/ Permission is hereby granted, free of charge, to any person obtaining a copy
-/ of this software and associated documentation files (the "Software"), to deal
-/ in the Software without restriction, including without limitation the rights
-to / use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies / of the Software, and to permit persons to whom the Software is
-furnished to / do so, subject to the following conditions:
-/
-/ The above copyright notice and this permission notice shall be included in all
-/ copies or substantial portions of the Software.
-/
-/ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-/ EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
-/ OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-/ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
-/ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-/ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-/ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
-/ OTHER DEALINGS IN THE SOFTWARE.
-/
-******************************************************************************/
-bool SNM_SetIntConfigVar(const char* varName, const int newValue)
+// REAPER doesn't save this, so it is needed after every start. Solo in place would mute the other tracks in Mix, too.
+static void SetSoloModeToIgnoreRouting()
 {
-    if (!strcmp(varName, "vzoom2"))
-    { // set both vzoom3 and vzoom2 (below)
-        ConfigVar<float>("vzoom3").try_set(static_cast<float>(newValue));
-    }
-    if (ConfigVar<int>(varName).try_set(newValue))
-        return true;
-    if (ConfigVar<char> cv{varName})
-    {
-        if (newValue > std::numeric_limits<char>::max() || newValue < std::numeric_limits<char>::min())
-            return false;
-
-        *cv = newValue;
-        return true;
-    }
-
-    return false;
+    int size = 0;
+    int* soloInPlace = (int*)get_config_var("soloip", &size);
+    if (soloInPlace && size == sizeof(int))
+        *soloInPlace = 0;
+    else
+        ShowConsoleMsg(
+            "ReaSolotus: Could not set the default solo mode. Set it to ignore routing in REAPER's preferences.\n"
+        );
 }
-
-// ****************************************************************************
-// end SnM_Util.cpp
 
 bool HasSend(MediaTrack* src, MediaTrack* dst)
 {
@@ -648,14 +608,14 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
         );
         ShowConsoleMsg(unroutedTracks.c_str());
     }
-
-    SNM_SetIntConfigVar("soloip", 0);
 }
 
 static void Toggle()
 {
     state->enabled = !state->enabled;
     SetExtState(EXTNAME, "enabled", state->enabled ? "1" : "0", true);
+    if (state->enabled)
+        SetSoloModeToIgnoreRouting();
     for (int i = 0; ReaProject* project = EnumProjects(i, nullptr, 0); i++)
         UpdateProject(project);
 
@@ -682,6 +642,7 @@ void Initialize()
     SanitizeSoloBusChannels(mixbus, solobus);
     SanitizeAllSendsToBuses(mixbus, solobus);
     UpdateProject(EnumProjects(-1, nullptr, 0));
+    SetSoloModeToIgnoreRouting();
 
     Undo_EndBlock("ReaSolotus Init", -1);
 
@@ -795,6 +756,8 @@ void Register()
         state = new ReaSolotusState();
 
     state->enabled = !strcmp(GetExtState(EXTNAME, "enabled"), "1");
+    if (state->enabled)
+        SetSoloModeToIgnoreRouting();
     state->commandId = plugin_register("custom_action", &action_registration);
     state->initCommandId = plugin_register("custom_action", &action_init_registration);
 

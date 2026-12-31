@@ -68,8 +68,6 @@ static bool LoadApi(void* (*getFunction)(const char*))
         REQUIRED_API(get_config_var),
         REQUIRED_API(guidToString),
         REQUIRED_API(plugin_register),
-        REQUIRED_API(projectconfig_var_addr),
-        REQUIRED_API(projectconfig_var_getoffs),
         REQUIRED_API(stringToGuid),
     };
 

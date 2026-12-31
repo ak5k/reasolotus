@@ -66,11 +66,11 @@ struct FakeRegistration
 // - Loading the plugin and a change of the tracks, folders, sends, or active project call SetTrackListChange() and then
 //   repeat the mute and solo state of every track, also while the plugin is still in the API call that made the change.
 //   A new active project repeats the states once before that, too.
+// - The setting "soloip" is an int, global and not part of the project. REAPER doesn't save a change in memory.
 // These are assumptions:
 // - A track can't send to itself.
 // - ReorderSelectedTracks() moves the children of a folder with it, puts a track in the folder of the track that it
 //   goes above, and turns a folder without children into a normal track.
-// - The setting "soloip" is global, and not part of the project.
 // A call that breaks a rule of the SDK, or that the fake doesn't model, fails the test.
 struct FakeReaper
 {
@@ -79,6 +79,7 @@ struct FakeReaper
     std::string console;
     std::map<std::string, FakeSetting> settings; // of SetExtState(), by "extension/key"
     int soloInPlace = 1;                         // the default solo mode, 0 ignores routing
+    bool hasSoloInPlace = true;                  // whether REAPER knows that setting
     // The user's preferences for new tracks and sends, which the API functions follow
     double newTrackVolume = 1.;
     bool newTrackSendsToParent = true;

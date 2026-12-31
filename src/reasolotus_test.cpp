@@ -990,3 +990,22 @@ TEST_F(ReaSolotusTest, SecondInitKeepsATrackSilentWhoseSendToMixTheUserMuted)
     EXPECT_FALSE(FindFakeSend(snare, kick));
     EXPECT_EQ(GetFakeSendMutes(snare, mix), "1");
 }
+
+TEST_F(ReaSolotusTest, SoloIgnoresRoutingAsLongAsThePluginIsOn)
+{
+    initialize();
+    RestartFakeReaper();
+    EXPECT_EQ(fakeReaper.soloInPlace, 1); // the user's setting, while the plugin is off
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_EQ(fakeReaper.soloInPlace, 0);
+    RestartFakeReaper();
+    EXPECT_EQ(fakeReaper.soloInPlace, 0);
+    EXPECT_EQ(fakeReaper.console.find("solo mode"), std::string::npos) << fakeReaper.console;
+}
+
+TEST_F(ReaSolotusTest, TellsWhenItCannotSetTheSoloMode)
+{
+    fakeReaper.hasSoloInPlace = false;
+    initialize();
+    EXPECT_NE(fakeReaper.console.find("solo mode"), std::string::npos) << fakeReaper.console;
+}

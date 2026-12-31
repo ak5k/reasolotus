@@ -611,21 +611,9 @@ static void FakeUndo_EndBlock(const char*, int)
 
 static void* Fakeget_config_var(const char* name, int* size)
 {
-    bool isFound = !strcmp(name, "soloip");
+    bool isFound = !strcmp(name, "soloip") && fakeReaper.hasSoloInPlace;
     *size = isFound ? sizeof(fakeReaper.soloInPlace) : 0;
     return isFound ? &fakeReaper.soloInPlace : nullptr;
-}
-
-static int Fakeprojectconfig_var_getoffs(const char*, int* size)
-{
-    *size = 0;
-    return 0;
-}
-
-static void* Fakeprojectconfig_var_addr(ReaProject*, int offset)
-{
-    ADD_FAILURE() << "The project has no setting at " << offset;
-    return nullptr;
 }
 
 static int Fakeplugin_register(const char* type, void* pointer)
@@ -702,8 +690,6 @@ static const FakeFunction functions[] = {
     FAKE(get_config_var),
     FAKE(guidToString),
     FAKE(plugin_register),
-    FAKE(projectconfig_var_addr),
-    FAKE(projectconfig_var_getoffs),
     FAKE(stringToGuid),
 };
 
@@ -759,6 +745,7 @@ void RestartFakeReaper()
         if (setting.second.isPersistent)
             saved.insert(setting);
     fakeReaper.settings = saved;
+    fakeReaper.soloInPlace = FakeReaper().soloInPlace;
     EXPECT_EQ(LoadFakePlugin(), 1);
 }
 
