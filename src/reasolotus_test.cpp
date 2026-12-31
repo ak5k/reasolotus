@@ -823,11 +823,11 @@ TEST_F(ReaSolotusTest, InitReplacesTheParentSendOfATrackThatAlsoHasASidechainSen
     snare->folderDepth = -1;
     kick->channelCount = 4;
     FakeSend sidechains[] = {
-        {snare, kick, false, 0, 0, 2, 1.}, // to channels 3 and 4
-        {snare, kick, true, 0, 0, 0, 1.}, // muted by the user
-        {snare, kick, false, 0, -1, 0, 1.}, // only MIDI
+        {snare, kick, false, 0,       0, 2, 1., 0, {}}, // to channels 3 and 4
+        {snare, kick,  true, 0,       0, 0, 1., 0, {}}, // muted by the user
+        {snare, kick, false, 0,      -1, 0, 1., 0, {}}, // only MIDI
         {snare, kick, false, 0, 1 << 10, 0, 1., 0, {}}, // only the left channel
-        {snare, kick, false, 0, 0, 0, 0.}, // turned down
+        {snare, kick, false, 0,       0, 0, 0., 0, {}}, // turned down
     };
     std::vector<FakeSend>* sends = &fakeReaper.activeProject->sends;
     for (const FakeSend& sidechain : sidechains)
