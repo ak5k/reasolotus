@@ -153,6 +153,8 @@ static MediaTrack* FakeGetParentTrack(MediaTrack* handle)
 static GUID* FakeGetTrackGUID(MediaTrack* handle)
 {
     static GUID none = {};
+    if ((FakeTrack*)handle == fakeReaper.incomingTrack)
+        return nullptr;
     FakeTrack* track = GetTrackOrFail(handle);
     return track ? &track->guid : &none;
 }
@@ -802,6 +804,44 @@ FakeTrack* AddFakeTrack(const char* name, int folderDepth)
     track->folderDepth = folderDepth;
     NotifyTrackListChange();
     return track;
+}
+
+static bool HasTrackWithGuid(const FakeProject* project, const GUID* guid)
+{
+    for (const std::unique_ptr<FakeTrack>& track : project->tracks)
+        if (!memcmp(&track->guid, guid, sizeof(GUID)))
+            return true;
+    return false;
+}
+
+static FakeTrack* AppendCopy(FakeProject* project, const FakeTrack* track)
+{
+    std::unique_ptr<FakeTrack> copy(new FakeTrack(*track));
+    fakeReaper.incomingTrack = copy.get();
+    NotifyTrack(copy.get());
+    fakeReaper.incomingTrack = nullptr;
+    if (HasTrackWithGuid(project, &copy->guid))
+        copy->guid.Data1 = fakeReaper.nextGuid++;
+    project->tracks.push_back(std::move(copy));
+    return project->tracks.back().get();
+}
+
+FakeTrack* DuplicateFakeTrack(const FakeTrack* track)
+{
+    FakeProject* project = fakeReaper.activeProject;
+    FakeTrack* copy = AppendCopy(project, track);
+    int sendCount = (int)project->sends.size();
+    for (int i = 0; i < sendCount; i++)
+    {
+        FakeSend send = project->sends[i];
+        if (send.source != track && send.target != track)
+            continue;
+        send.source = send.source == track ? copy : send.source;
+        send.target = send.target == track ? copy : send.target;
+        project->sends.push_back(send);
+    }
+    NotifyTrackListChange();
+    return copy;
 }
 
 void DeleteFakeTrack(FakeTrack* track)

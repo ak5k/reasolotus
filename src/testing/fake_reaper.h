@@ -67,6 +67,9 @@ struct FakeRegistration
 //   repeat the mute and solo state of every track, also while the plugin is still in the API call that made the change.
 //   A new active project repeats the states once before that, too.
 // - The setting "soloip" is an int, global and not part of the project. REAPER doesn't save a change in memory.
+// - A track that is duplicated or pasted first repeats its states before it is in the project. It has no GUID and no
+// sends
+//   then.
 // These are assumptions:
 // - A track can't send to itself.
 // - ReorderSelectedTracks() moves the children of a folder with it, puts a track in the folder of the track that it
@@ -76,6 +79,7 @@ struct FakeReaper
 {
     std::vector<std::unique_ptr<FakeProject>> projects;
     FakeProject* activeProject = nullptr;
+    const FakeTrack* incomingTrack = nullptr; // that is not in the project yet
     std::string console;
     std::map<std::string, FakeSetting> settings; // of SetExtState(), by "extension/key"
     int soloInPlace = 1;                         // the default solo mode, 0 ignores routing
@@ -118,6 +122,7 @@ void SwitchFakeProject(FakeProject* project);                        // to its t
 std::unique_ptr<FakeProject> CloseFakeProject(FakeProject* project); // saves it; another one has to be active
 void ReopenFakeProject(std::unique_ptr<FakeProject> project);        // in a new tab, which becomes the active one
 FakeTrack* AddFakeTrack(const char* name, int folderDepth = 0);
+FakeTrack* DuplicateFakeTrack(const FakeTrack* track); // below the others
 void DeleteFakeTrack(FakeTrack* track);
 FakeSend* AddFakeSend(FakeTrack* source, FakeTrack* target); // valid until the next change of the sends
 void DeleteFakeSend(FakeSend* send);

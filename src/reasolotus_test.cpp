@@ -1051,3 +1051,12 @@ TEST_F(ReaSolotusTest, InitTellsWhenThePluginIsOff)
     RunFakeAction(INIT_ACTION);
     EXPECT_EQ(fakeReaper.console.find("It is off"), std::string::npos) << fakeReaper.console;
 }
+
+TEST_F(ReaSolotusTest, IgnoresATrackThatIsNotInTheProjectYet)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    FakeTrack* copy = DuplicateFakeTrack(snare); // while the list has an entry
+    EXPECT_FALSE(FindFakeSend(copy, mix)->isMuted);
+}

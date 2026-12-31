@@ -744,6 +744,9 @@ public:
     {
         if (!state || state->isBusy || trackid == GetMasterTrack(nullptr))
             return;
+        // REAPER also calls this for a duplicated or pasted track before it is in the project.
+        if (!GetTrackGUID(trackid))
+            return;
         // Unmuting also restores the sends of a project that was saved while the plugin was on.
         if (!state->enabled && mute)
             return;
