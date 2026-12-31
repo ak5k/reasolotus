@@ -1308,6 +1308,56 @@ TEST_F(ReaSolotusTest, StoresNothingWhenNoSendChanges)
     EXPECT_EQ(fakeReaper.projectChangeCount, 0);
 }
 
+// REAPER repeats the states of all tracks after every change of the tracks or sends.
+TEST_F(ReaSolotusTest, RepeatedStatesOfMoreTracksDoNotReadMoreOfTheProject)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    fakeReaper.stateReadCount = 0;
+    SwitchFakeProject(project());
+    int readCount = fakeReaper.stateReadCount;
+
+    for (int i = 0; i < 20; i++)
+        MuteFakeTrack(AddFakeTrack("Tom"), true);
+    fakeReaper.stateReadCount = 0;
+    SwitchFakeProject(project());
+    EXPECT_EQ(fakeReaper.stateReadCount, readCount);
+}
+
+TEST_F(ReaSolotusTest, TurningOnAndOffStoresTheListOnce)
+{
+    AddFakeTrack("Bass");
+    initialize();
+    for (const char* name : {"Kick", "Snare", "Bass"})
+        MuteFakeTrack(FindFakeTrack(name), true);
+    fakeReaper.stateWriteCount = 0;
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_EQ(fakeReaper.stateWriteCount, 1);
+    EXPECT_TRUE(FindFakeSend(kick, mix)->isMuted);
+
+    fakeReaper.stateWriteCount = 0;
+    RunFakeAction(TOGGLE_ACTION);
+    EXPECT_EQ(fakeReaper.stateWriteCount, 1);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, FollowsASoloBusThatIsReplaced)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    MuteFakeTrack(kick, false);
+    DeleteFakeTrack(solo);
+    initialize();
+    MuteFakeTrack(kick, true);
+    EXPECT_TRUE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_EQ(GetFakeSendMutes(kick, solo), "1");
+    MuteFakeTrack(kick, false);
+    SoloFakeTrack(kick, true);
+    EXPECT_FALSE(FindFakeSend(kick, solo)->isMuted);
+}
+
 TEST_F(ReaSolotusTest, WorksWithoutTextsOfSends)
 {
     UnloadFakePlugin();

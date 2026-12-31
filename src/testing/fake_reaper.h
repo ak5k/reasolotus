@@ -102,6 +102,8 @@ struct FakeReaper
     int nextCommandId = 50000;
     int nextGuid = 1;
     int projectChangeCount = 0; // that the plugin made with the functions that store its own state in the project
+    int stateReadCount = 0;     // of GetProjExtState()
+    int stateWriteCount = 0;    // of SetProjExtState()
     int refreshPreventionCount = 0;
     bool isActionRunning = false;
     int notificationDepth = 0;

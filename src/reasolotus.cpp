@@ -56,6 +56,10 @@ struct ReaSolotusState
     std::string listText{};
     std::string loadedText{};
     std::vector<int> ownSends{}; // the sends of one track that the plugin muted
+    ReaProject* busProject{};
+    MediaTrack* mixbus{}; // of busProject, or null
+    MediaTrack* solobus{};
+    bool areBusesStale{true}; // the tracks may have changed since then
     ReaSolotus* csurf{};
 };
 
@@ -115,14 +119,30 @@ MediaTrack* FindTrackByStoredGuid(ReaProject* project, const char* extStateKey)
     return nullptr;
 }
 
+// Finds the buses of a project, unless they are the ones in memory. Every muted track needs them when
+// REAPER repeats the states of all tracks.
+static void LoadBuses(ReaProject* project)
+{
+    if (!project)
+        project = EnumProjects(-1, nullptr, 0);
+    if (state->busProject == project && !state->areBusesStale)
+        return;
+    state->busProject = project;
+    state->mixbus = FindTrackByStoredGuid(project, "Mix");
+    state->solobus = FindTrackByStoredGuid(project, "Solo");
+    state->areBusesStale = false;
+}
+
 MediaTrack* GetMixbus(ReaProject* project)
 {
-    return FindTrackByStoredGuid(project, "Mix");
+    LoadBuses(project);
+    return state->mixbus;
 }
 
 MediaTrack* GetSolobus(ReaProject* project)
 {
-    return FindTrackByStoredGuid(project, "Solo");
+    LoadBuses(project);
+    return state->solobus;
 }
 
 // Adds the bus above the other tracks of the active project.
@@ -143,6 +163,7 @@ static MediaTrack* CreateBus(const char* name, bool sendsToMaster)
     char guidText[64] = "";
     guidToString(GetTrackGUID(bus), guidText);
     SetProjExtState(nullptr, EXTNAME, name, guidText);
+    state->areBusesStale = true;
     return bus;
 }
 
@@ -472,8 +493,8 @@ static MutedSend* FindUnmatchedEntry(const MutedSend* send, int index)
 }
 
 // Updates the list and the markers for a muted track. With a Solo bus it also mutes the sends to all other tracks.
-// Changes the project only when something is different.
-static void SyncMutedSends(ReaProject* project, MediaTrack* track, MediaTrack* solobus)
+// Changes the project only when something is different. Returns true when the list has to be stored.
+static bool SyncMutedSends(ReaProject* project, MediaTrack* track, MediaTrack* solobus)
 {
     LoadMutedSends(project);
     GUID trackGuid = *GetTrackGUID(track);
@@ -543,12 +564,11 @@ static void SyncMutedSends(ReaProject* project, MediaTrack* track, MediaTrack* s
         state->mutedSends.erase(state->mutedSends.begin() + i);
         isChanged = true;
     }
-    if (isChanged)
-        StoreMutedSends(project);
+    return isChanged;
 }
 
-// Unmutes the sends that SyncMutedSends() muted.
-static void RestoreSends(ReaProject* project, MediaTrack* track)
+// Unmutes the sends that SyncMutedSends() muted. Returns true when the list has to be stored.
+static bool RestoreSends(ReaProject* project, MediaTrack* track)
 {
     LoadMutedSends(project);
     state->ownSends.clear();
@@ -565,32 +585,35 @@ static void RestoreSends(ReaProject* project, MediaTrack* track)
             SetSendMarker(track, i, nullptr);
 
     bool isChanged = false;
+    GUID trackGuid = *GetTrackGUID(track);
     for (int i = (int)state->mutedSends.size() - 1; i >= 0; i--)
     {
-        if (!IsSameGuid(&state->mutedSends[i].source, GetTrackGUID(track)))
+        if (!IsSameGuid(&state->mutedSends[i].source, &trackGuid))
             continue;
         state->mutedSends.erase(state->mutedSends.begin() + i);
         isChanged = true;
     }
-    if (isChanged)
-        StoreMutedSends(project);
+    return isChanged;
 }
 
 // Brings the sends in line with the muted and soloed tracks.
 static void UpdateProject(ReaProject* project)
 {
+    state->isListStale = true;
+    state->areBusesStale = true;
     MediaTrack* solobus = GetSolobus(project);
     PreventUIRefresh(1);
-    state->isListStale = true;
+    bool isChanged = false;
     int trackCount = CountTracks(project);
     for (int i = 0; i < trackCount; i++)
     {
         MediaTrack* track = GetTrack(project, i);
-        if (GetTrackFlags(track) & TRACK_MUTED)
-            SyncMutedSends(project, track, solobus);
-        else
-            RestoreSends(project, track);
+        bool isTrackMuted = (GetTrackFlags(track) & TRACK_MUTED) != 0;
+        if (isTrackMuted ? SyncMutedSends(project, track, solobus) : RestoreSends(project, track))
+            isChanged = true;
     }
+    if (isChanged)
+        StoreMutedSends(project);
     UpdateSolo(project);
     PreventUIRefresh(-1);
 }
@@ -846,6 +869,7 @@ public:
         if (!state)
             return;
         state->isListStale = true;
+        state->areBusesStale = true;
         // REAPER empties a tab before it opens another project in it, which can have the same list.
         if (CountTracks(nullptr) == 0)
             state->listProject = nullptr;
@@ -877,10 +901,9 @@ public:
         PreventUIRefresh(1);
         ReaProject* project = EnumProjects(-1, nullptr, 0);
         // Also while the plugin is off, for a project that was saved while it was on. It mutes nothing then.
-        if (mute)
-            SyncMutedSends(project, trackid, state->enabled ? GetSolobus(project) : nullptr);
-        else
-            RestoreSends(project, trackid);
+        MediaTrack* solobus = state->enabled ? GetSolobus(project) : nullptr;
+        if (mute ? SyncMutedSends(project, trackid, solobus) : RestoreSends(project, trackid))
+            StoreMutedSends(project);
         PreventUIRefresh(-1);
         state->isBusy = false;
     }

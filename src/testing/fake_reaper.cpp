@@ -587,6 +587,7 @@ static bool FakeSetTrackSendInfo_Value(MediaTrack* handle, int category, int ind
 
 static int FakeGetProjExtState(ReaProject* handle, const char* extension, const char* key, char* value, int size)
 {
+    fakeReaper.stateReadCount++;
     const std::map<std::string, std::string>& state = GetProject(handle)->state[extension];
     std::map<std::string, std::string>::const_iterator found = state.find(key);
     snprintf(value, size, "%s", found == state.end() ? "" : found->second.c_str());
@@ -597,6 +598,7 @@ static int FakeSetProjExtState(ReaProject* handle, const char* extension, const 
 {
     std::map<std::string, std::string>& state = GetProject(handle)->state[extension];
     fakeReaper.projectChangeCount++;
+    fakeReaper.stateWriteCount++;
     if (!key || !key[0])
         state.clear();
     else if (!value || !value[0])
