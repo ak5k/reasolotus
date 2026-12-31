@@ -97,10 +97,9 @@ extern "C"
             return 0;
         }
 
-        if (rec->caller_version != REAPER_PLUGIN_VERSION || !LoadApi(rec->GetFunc))
-            return 0;
-
-        reasolotus::Register();
-        return 1; // even if it stays idle, because REAPER 7.86 crashes when it quits after a 0
+        // Stays loaded but idle when it can't start: REAPER 7.86 crashes on quit after an entry point returned 0.
+        if (rec->caller_version == REAPER_PLUGIN_VERSION && LoadApi(rec->GetFunc))
+            reasolotus::Register();
+        return 1;
     }
 }

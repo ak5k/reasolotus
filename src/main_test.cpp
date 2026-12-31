@@ -42,7 +42,7 @@ TEST(PluginEntryTest, LoadNamesTheFunctionThatReaperLacks)
         SCOPED_TRACE(name);
         ResetFakeReaper();
         fakeReaper.missingFunctions.insert(name);
-        EXPECT_EQ(LoadFakePlugin(), 0);
+        EXPECT_EQ(LoadFakePlugin(), 1); // idle
         EXPECT_TRUE(fakeReaper.registrations.empty());
         UnloadFakePlugin();
         if (name == "ShowConsoleMsg") // which reports the others, so nothing can report it
@@ -59,11 +59,11 @@ TEST(PluginEntryTest, LoadsWithoutAFunctionThatThePluginDoesNotUse)
     UnloadFakePlugin();
 }
 
-TEST(PluginEntryTest, LoadFailsInAnIncompatibleHost)
+TEST(PluginEntryTest, StaysIdleInAnIncompatibleHost)
 {
     ResetFakeReaper();
     reaper_plugin_info_t info = {REAPER_PLUGIN_VERSION + 1, nullptr, nullptr, GetFakeFunction};
-    EXPECT_EQ(REAPER_PLUGIN_ENTRYPOINT(nullptr, &info), 0);
+    EXPECT_EQ(REAPER_PLUGIN_ENTRYPOINT(nullptr, &info), 1);
     EXPECT_TRUE(fakeReaper.registrations.empty());
 }
 
