@@ -517,6 +517,31 @@ static double FakeGetTrackSendInfo_Value(MediaTrack* handle, int category, int i
     return 0.;
 }
 
+static bool
+FakeGetSetTrackSendInfo_String(MediaTrack* handle, int category, int index, const char* name, char* text, bool isSet)
+{
+    FakeSend* send = GetSendOrFail(handle, category, index);
+    if (!send)
+        return false;
+    if (strncmp(name, "P_EXT:", 6) != 0 || !name[6])
+    {
+        ADD_FAILURE() << "The fake doesn't model the send text " << name;
+        return false;
+    }
+    if (!isSet)
+    {
+        std::map<std::string, std::string>::const_iterator found = send->texts.find(name + 6);
+        strcpy(text, found == send->texts.end() ? "" : found->second.c_str());
+        return found != send->texts.end();
+    }
+    fakeReaper.projectChangeCount++;
+    if (text[0])
+        send->texts[name + 6] = text;
+    else
+        send->texts.erase(name + 6);
+    return true;
+}
+
 static bool FakeSetTrackSendInfo_Value(MediaTrack* handle, int category, int index, const char* name, double value)
 {
     FakeSend* send = GetSendOrFail(handle, category, index);
@@ -571,6 +596,7 @@ static int FakeGetProjExtState(ReaProject* handle, const char* extension, const 
 static int FakeSetProjExtState(ReaProject* handle, const char* extension, const char* key, const char* value)
 {
     std::map<std::string, std::string>& state = GetProject(handle)->state[extension];
+    fakeReaper.projectChangeCount++;
     if (!key || !key[0])
         state.clear();
     else if (!value || !value[0])
@@ -675,6 +701,7 @@ static const FakeFunction functions[] = {
     FAKE(GetParentTrack),
     FAKE(GetProjExtState),
     FAKE(GetSetMediaTrackInfo_String),
+    FAKE(GetSetTrackSendInfo_String),
     FAKE(GetTrack),
     FAKE(GetTrackGUID),
     FAKE(GetTrackNumSends),
@@ -793,8 +820,13 @@ std::unique_ptr<FakeProject> CloseFakeProject(FakeProject* project)
 
 void ReopenFakeProject(std::unique_ptr<FakeProject> project)
 {
+    // The tab is empty at first.
+    FakeProject saved;
+    std::swap(saved, *project);
     fakeReaper.projects.push_back(std::move(project));
     SwitchFakeProject(fakeReaper.projects.back().get());
+    std::swap(saved, *fakeReaper.activeProject);
+    NotifyTrackListChange();
 }
 
 FakeTrack* AddFakeTrack(const char* name, int folderDepth)
@@ -842,6 +874,24 @@ FakeTrack* DuplicateFakeTrack(const FakeTrack* track)
     }
     NotifyTrackListChange();
     return copy;
+}
+
+void PasteFakeTracks(const std::vector<FakeTrack*>& tracks)
+{
+    FakeProject* project = fakeReaper.activeProject;
+    std::vector<FakeSend> sends = FindProjectOfTrack(tracks[0])->sends;
+    std::map<const FakeTrack*, FakeTrack*> copies;
+    for (FakeTrack* track : tracks)
+        copies[track] = AppendCopy(project, track);
+    for (FakeSend& send : sends)
+    {
+        if (!copies.count(send.source) || !copies.count(send.target))
+            continue;
+        send.source = copies[send.source];
+        send.target = copies[send.target];
+        project->sends.push_back(send);
+    }
+    NotifyTrackListChange();
 }
 
 void DeleteFakeTrack(FakeTrack* track)

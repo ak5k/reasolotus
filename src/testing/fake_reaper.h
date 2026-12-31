@@ -36,7 +36,8 @@ struct FakeSend
     int sourceChannels; // as I_SRCCHAN
     int targetChannels; // as I_DSTCHAN
     double volume;
-    int midiFlags; // as I_MIDIFLAGS
+    int midiFlags;                            // as I_MIDIFLAGS
+    std::map<std::string, std::string> texts; // as P_EXT:key
 };
 
 struct FakeProject
@@ -67,9 +68,14 @@ struct FakeRegistration
 //   repeat the mute and solo state of every track, also while the plugin is still in the API call that made the change.
 //   A new active project repeats the states once before that, too.
 // - The setting "soloip" is an int, global and not part of the project. REAPER doesn't save a change in memory.
+// - The texts of a send stay with it when its track is duplicated, copied, saved, or changed by undo and redo. A track
+// that
+//   is pasted into another project keeps its GUID when no track there has it, and only the sends to the tracks that are
+//   pasted with it.
 // - A track that is duplicated or pasted first repeats its states before it is in the project. It has no GUID and no
 // sends
 //   then.
+// - A change of a send calls nothing, except for adding and removing one.
 // These are assumptions:
 // - A track can't send to itself.
 // - ReorderSelectedTracks() moves the children of a folder with it, puts a track in the folder of the track that it
@@ -87,7 +93,7 @@ struct FakeReaper
     // The user's preferences for new tracks and sends, which the API functions follow
     double newTrackVolume = 1.;
     bool newTrackSendsToParent = true;
-    FakeSend newSend = {nullptr, nullptr, false, 0, 0, 0, 1., 0};
+    FakeSend newSend = {nullptr, nullptr, false, 0, 0, 0, 1., 0, {}};
 
     const FakeTrack* trackWithoutNewSends = nullptr; // CreateTrackSend() fails for it
     std::set<std::string> missingFunctions;          // that this version of REAPER doesn't have
@@ -95,6 +101,7 @@ struct FakeReaper
 
     int nextCommandId = 50000;
     int nextGuid = 1;
+    int projectChangeCount = 0; // that the plugin made with the functions that store its own state in the project
     int refreshPreventionCount = 0;
     bool isActionRunning = false;
     int notificationDepth = 0;
@@ -122,7 +129,8 @@ void SwitchFakeProject(FakeProject* project);                        // to its t
 std::unique_ptr<FakeProject> CloseFakeProject(FakeProject* project); // saves it; another one has to be active
 void ReopenFakeProject(std::unique_ptr<FakeProject> project);        // in a new tab, which becomes the active one
 FakeTrack* AddFakeTrack(const char* name, int folderDepth = 0);
-FakeTrack* DuplicateFakeTrack(const FakeTrack* track); // below the others
+FakeTrack* DuplicateFakeTrack(const FakeTrack* track);       // below the others
+void PasteFakeTracks(const std::vector<FakeTrack*>& tracks); // of any project, into the active one
 void DeleteFakeTrack(FakeTrack* track);
 FakeSend* AddFakeSend(FakeTrack* source, FakeTrack* target); // valid until the next change of the sends
 void DeleteFakeSend(FakeSend* send);

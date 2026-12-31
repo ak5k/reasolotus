@@ -30,6 +30,19 @@ public:
         ASSERT_TRUE(solo);
     }
 
+    FakeProject* project()
+    {
+        return fakeReaper.activeProject;
+    }
+
+    // Saves and closes the active project, and leaves an empty one.
+    std::unique_ptr<FakeProject> closeProject()
+    {
+        FakeProject* saved = fakeReaper.activeProject;
+        OpenFakeProject();
+        return CloseFakeProject(saved);
+    }
+
     FakeTrack* kick = nullptr;
     FakeTrack* snare = nullptr;
     FakeTrack* mix = nullptr;
@@ -813,7 +826,7 @@ TEST_F(ReaSolotusTest, InitReplacesTheParentSendOfATrackThatAlsoHasASidechainSen
         {snare, kick, false, 0, 0, 2, 1.}, // to channels 3 and 4
         {snare, kick, true, 0, 0, 0, 1.}, // muted by the user
         {snare, kick, false, 0, -1, 0, 1.}, // only MIDI
-        {snare, kick, false, 0, 1 << 10, 0, 1., 0}, // only the left channel
+        {snare, kick, false, 0, 1 << 10, 0, 1., 0, {}}, // only the left channel
         {snare, kick, false, 0, 0, 0, 0.}, // turned down
     };
     std::vector<FakeSend>* sends = &fakeReaper.activeProject->sends;
@@ -857,7 +870,7 @@ TEST_F(ReaSolotusTest, InitDoesNotDependOnThePreferencesForNewTracksAndSends)
 {
     fakeReaper.newTrackVolume = 0.5;
     fakeReaper.newTrackSendsToParent = false;
-    fakeReaper.newSend = {nullptr, nullptr, false, 1, -1, 0, 0.25, 31};
+    fakeReaper.newSend = {nullptr, nullptr, false, 1, -1, 0, 0.25, 31, {}};
     initialize();
     EXPECT_EQ(solo->volume, 1.);
     EXPECT_EQ(mix->volume, 1.);
@@ -1052,6 +1065,254 @@ TEST_F(ReaSolotusTest, InitTellsWhenThePluginIsOff)
     EXPECT_EQ(fakeReaper.console.find("It is off"), std::string::npos) << fakeReaper.console;
 }
 
+TEST_F(ReaSolotusTest, UnmutingADuplicateRestoresItsSends)
+{
+    initialize();
+    FakeTrack* delay = AddFakeTrack("Delay");
+    AddFakeSend(kick, delay)->isMuted = true; // by the user
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    FakeTrack* copy = DuplicateFakeTrack(kick);
+    EXPECT_TRUE(FindFakeSend(copy, mix)->isMuted);
+
+    MuteFakeTrack(copy, false);
+    EXPECT_FALSE(FindFakeSend(copy, mix)->isMuted);
+    EXPECT_TRUE(FindFakeSend(copy, delay)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, mix)->isMuted);
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, delay)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, UnmutingAPastedTrackRestoresItsSends)
+{
+    initialize();
+    FakeTrack* delay = AddFakeTrack("Delay");
+    AddFakeSend(kick, delay)->isMuted = true; // by the user
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    MuteFakeTrack(snare, true);
+
+    for (bool isOn : {true, false})
+    {
+        SCOPED_TRACE(isOn);
+        if (!isOn)
+        {
+            std::unique_ptr<FakeProject> closed = closeProject();
+            RunFakeAction(TOGGLE_ACTION);
+            ReopenFakeProject(std::move(closed));
+        }
+        FakeProject* source = project();
+        OpenFakeProject();
+        PasteFakeTracks({kick, snare, delay, mix, solo});
+        FakeTrack* pasted = FindFakeTrack("Kick");
+        EXPECT_TRUE(FindFakeSend(pasted, FindFakeTrack("Mix"))->isMuted);
+        MuteFakeTrack(pasted, false);
+        EXPECT_FALSE(FindFakeSend(pasted, FindFakeTrack("Mix"))->isMuted);
+        EXPECT_TRUE(FindFakeSend(pasted, FindFakeTrack("Delay"))->isMuted);
+        EXPECT_TRUE(FindFakeSend(FindFakeTrack("Snare"), FindFakeTrack("Mix"))->isMuted);
+        SwitchFakeProject(source);
+    }
+}
+
+TEST_F(ReaSolotusTest, UnmutingKeepsTheUsersMutedSendAfterAnotherOneWasRemoved)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb);
+    AddFakeSend(kick, reverb);
+    project()->sends.back().isMuted = true; // by the user
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    DeleteFakeSend(FindFakeSend(kick, reverb));
+    // The list has no entry for it anymore, which would unmute the other one in an older version.
+    EXPECT_EQ(project()->state["ReaSolotus"]["mutedSends"], GetFakeGuid(kick) + ":" + GetFakeGuid(mix) + ",0,;#");
+    MuteFakeTrack(kick, false);
+    EXPECT_EQ(GetFakeSendMutes(kick, reverb), "1");
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, MarkersDecideWhenTheListDoesNotFitTheSends)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    for (int i = 0; i < 3; i++)
+        AddFakeSend(kick, reverb);
+    project()->sends[project()->sends.size() - 2].isMuted = true; // by the user
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    std::unique_ptr<FakeProject> closed = closeProject();
+    // The user removes the first of the three sends without the plugin.
+    closed->sends.erase(closed->sends.end() - 3);
+    ReopenFakeProject(std::move(closed));
+
+    std::string kickTo = GetFakeGuid(kick) + ":";
+    std::string expected = kickTo + GetFakeGuid(mix) + ",0,;" + kickTo + GetFakeGuid(reverb) + ",1,;#";
+    EXPECT_EQ(project()->state["ReaSolotus"]["mutedSends"], expected);
+    MuteFakeTrack(kick, false);
+    EXPECT_EQ(GetFakeSendMutes(kick, reverb), "10");
+}
+
+TEST_F(ReaSolotusTest, UnmutingRestoresAsManySendsAsVersion030Muted)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb);
+    AddFakeSend(kick, reverb);
+    for (FakeSend& send : project()->sends)
+        if (send.target == reverb)
+            send.isMuted = true;
+    kick->isMuted = true;
+    project()->state["ReaSolotus"]["mutedSends"] = GetFakeGuid(kick) + ":" + GetFakeGuid(reverb) + ",;#";
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, false);
+    EXPECT_EQ(GetFakeSendMutes(kick, reverb), "01");
+}
+
+TEST_F(ReaSolotusTest, KeepsASendMutedThatTheUserUnmutedAndMutedAgain)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    std::unique_ptr<FakeProject> closed = closeProject();
+    RunFakeAction(TOGGLE_ACTION);
+    ReopenFakeProject(std::move(closed));
+
+    FindFakeSend(kick, mix)->isMuted = false;
+    AddFakeTrack("Bass"); // REAPER repeats the states of the tracks
+    FindFakeSend(kick, mix)->isMuted = true;
+    MuteFakeTrack(kick, false);
+    EXPECT_TRUE(FindFakeSend(kick, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, KeepsASendMutedThatTheUserMutedWithAnOlderVersion)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb);
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    // That version unmutes the sends in its list, and knows nothing about the texts of the sends.
+    std::unique_ptr<FakeProject> closed = closeProject();
+    kick->isMuted = false;
+    for (FakeSend& send : closed->sends)
+        if (send.source == kick && send.target == mix)
+            send.isMuted = false;
+    closed->state["ReaSolotus"]["mutedSends"] = "#";
+
+    ReopenFakeProject(std::move(closed));
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, reverb)->isMuted);
+    MuteFakeTrack(kick, true);
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, reverb)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, UnmutingRestoresASendThatAnOlderVersionMuted)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb);
+    FakeSend* send = FindFakeSend(kick, reverb);
+    ASSERT_TRUE(send->isMuted);
+    send->texts.clear();
+    std::unique_ptr<FakeProject> closed = closeProject();
+    ReopenFakeProject(std::move(closed));
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_FALSE(FindFakeSend(kick, reverb)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsOfAnOlderCopyOfTheProject)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    std::unique_ptr<FakeProject> closed = closeProject();
+    for (FakeSend& send : closed->sends)
+        send.texts.clear(); // so that only the list is the same
+    ReopenFakeProject(std::move(closed));
+    AddFakeTrack("Bass");
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsThatADamagedListLacks)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    FakeTrack* delay = AddFakeTrack("Delay");
+    AddFakeSend(kick, reverb);
+    AddFakeSend(kick, delay)->isMuted = true; // by the user
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    std::string* list = &project()->state["ReaSolotus"]["mutedSends"];
+    std::string complete = *list;
+    list->resize(list->size() - 20);
+    SwitchFakeProject(project());
+    EXPECT_EQ(*list, complete);
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_FALSE(FindFakeSend(kick, reverb)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, delay)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, UnmutingAfterUndoRestoresTheSendsWithoutTheList)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    std::vector<FakeSend> sends = project()->sends;
+    MuteFakeTrack(kick, false);
+    // Undo brings back the track and its sends, and not always the state of extensions.
+    project()->sends = sends;
+    kick->isMuted = true;
+    SwitchFakeProject(project());
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, StoresNothingWhenNoSendChanges)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    fakeReaper.projectChangeCount = 0;
+    MuteFakeTrack(kick, true);
+    AddFakeTrack("Bass");
+    SwitchFakeProject(project());
+    MuteFakeTrack(snare, false);
+    EXPECT_EQ(fakeReaper.projectChangeCount, 0);
+
+    // Also opening a project of an older version doesn't change it.
+    std::unique_ptr<FakeProject> closed = closeProject();
+    for (FakeSend& send : closed->sends)
+        send.texts.clear();
+    fakeReaper.projectChangeCount = 0;
+    ReopenFakeProject(std::move(closed));
+    EXPECT_EQ(fakeReaper.projectChangeCount, 0);
+}
+
+TEST_F(ReaSolotusTest, WorksWithoutTextsOfSends)
+{
+    UnloadFakePlugin();
+    fakeReaper.missingFunctions.insert("GetSetTrackSendInfo_String");
+    ASSERT_EQ(LoadFakePlugin(), 1);
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb)->isMuted = true; // by the user
+    AddFakeSend(kick, reverb);
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    AddFakeTrack("Bass");
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    EXPECT_EQ(GetFakeSendMutes(kick, reverb), "10");
+}
+
 TEST_F(ReaSolotusTest, IgnoresATrackThatIsNotInTheProjectYet)
 {
     initialize();
@@ -1059,4 +1320,7 @@ TEST_F(ReaSolotusTest, IgnoresATrackThatIsNotInTheProjectYet)
     MuteFakeTrack(kick, true);
     FakeTrack* copy = DuplicateFakeTrack(snare); // while the list has an entry
     EXPECT_FALSE(FindFakeSend(copy, mix)->isMuted);
+    copy = DuplicateFakeTrack(kick);
+    EXPECT_TRUE(FindFakeSend(copy, mix)->isMuted);
+    EXPECT_TRUE(FindFakeSend(kick, mix)->isMuted);
 }

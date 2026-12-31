@@ -11,7 +11,8 @@
 
 #include <reaper_plugin_functions.h>
 
-#define EXTNAME "ReaSolotus"
+#define EXTNAME     "ReaSolotus"
+#define SEND_MARKER "P_EXT:ReaSolotus_mutedBy"
 
 namespace reasolotus
 {
@@ -20,11 +21,17 @@ class ReaSolotus;
 // A send that the plugin muted because its source track is muted. The project stores a list of them as
 //   {source}:{target},0,;{source}:{target},1,;#
 // Version 0.3.0 wrote {source}:{target},{target},;# without the indices, and it ignores them.
+//
+// Each of these sends also has a marker with the GUID of its source track. The marker stays with the send when the
+// track is duplicated, or when other sends are removed. The list is for older versions, and for projects that they
+// saved.
 struct MutedSend
 {
     GUID source;
     GUID target;
-    int index; // among the sends from this source to this target, or -1 for the first muted one
+    int index;      // among the sends from this source to this target, or -1 for the first muted one
+    bool hasMarker; // or had it before the send was removed. False until the plugin has seen the marker.
+    bool isMatched; // only for SyncMutedSends()
 };
 
 enum
@@ -43,8 +50,12 @@ struct ReaSolotusState
     // to ignore those calls.
     bool isBusy{false};
     std::vector<MutedSend> mutedSends{}; // of listProject
-    ReaProject* listProject{};           // null when the list has to be loaded
+    ReaProject* listProject{};
+    bool isListStale{true}; // the project may have another text than listText
+    bool isListDamaged{false};
     std::string listText{};
+    std::string loadedText{};
+    std::vector<int> ownSends{}; // the sends of one track that the plugin muted
     ReaSolotus* csurf{};
 };
 
@@ -303,12 +314,10 @@ static void StoreMutedSends(ReaProject* project)
 // Reads the list of a project, unless it is the one in memory.
 static void LoadMutedSends(ReaProject* project)
 {
-    if (state->listProject == project)
+    if (state->listProject == project && !state->isListStale)
         return;
-    state->listProject = project;
-    state->mutedSends.clear();
 
-    std::string& text = state->listText;
+    std::string& text = state->loadedText;
     int size = BUFSIZ;
     do
     {
@@ -316,6 +325,14 @@ static void LoadMutedSends(ReaProject* project)
         text.assign(size, '\0');
         GetProjExtState(project, EXTNAME, "mutedSends", &text[0], size);
     } while ((int)strlen(text.c_str()) + 1 >= size);
+    text.resize(strlen(text.c_str()));
+
+    state->isListStale = false;
+    if (state->listProject == project && state->listText == text)
+        return;
+    state->listProject = project;
+    state->listText = text;
+    state->mutedSends.clear();
 
     GUID source = {};
     bool hasSource = false;
@@ -339,7 +356,7 @@ static void LoadMutedSends(ReaProject* project)
             hasSource = isGuid;
         }
         else if (isGuid && hasSource)
-            state->mutedSends.push_back({source, guid, -1});
+            state->mutedSends.push_back({source, guid, -1, false, false});
         else if (position[0] >= '0' && position[0] <= '9' && !state->mutedSends.empty())
             state->mutedSends.back().index = (int)strtol(position, nullptr, 10);
 
@@ -351,103 +368,207 @@ static void LoadMutedSends(ReaProject* project)
     }
 
     // The list ends with "#". Without it, the part that is readable stays.
-    if (text[0] && *position != '#')
+    state->isListDamaged = !text.empty() && *position != '#';
+    if (state->isListDamaged)
     {
         StoreMutedSends(project);
         ShowConsoleMsg("ReaSolotus: The list of muted sends was damaged. Check the sends of muted tracks.\n");
     }
 }
 
-static bool IsMutedSend(const MutedSend* send)
-{
-    for (int i = 0; i < (int)state->mutedSends.size(); i++)
-        if (IsSameGuid(&state->mutedSends[i].source, &send->source)
-            && IsSameGuid(&state->mutedSends[i].target, &send->target)
-            && state->mutedSends[i].index == send->index)
-            return true;
-    return false;
-}
-
 static MutedSend GetMutedSend(MediaTrack* track, int sendIndex)
 {
     MediaTrack* target = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, sendIndex, "P_DESTTRACK");
-    MutedSend send = {*GetTrackGUID(track), *GetTrackGUID(target), 0};
+    MutedSend send = {*GetTrackGUID(track), *GetTrackGUID(target), 0, false, false};
     for (int i = 0; i < sendIndex; i++)
         if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") == target)
             send.index++;
     return send;
 }
 
-// Whether unmuting the track also unmutes this send of it.
-static bool IsMutedByPlugin(MediaTrack* track, int sendIndex)
+static bool GetSendMarker(MediaTrack* track, int sendIndex, GUID* source)
 {
-    LoadMutedSends(EnumProjects(-1, nullptr, 0));
-    MutedSend send = GetMutedSend(track, sendIndex);
-    if (IsMutedSend(&send))
-        return true;
-    send.index = -1;
-    return IsMutedSend(&send);
+    char text[4096] = "";
+    if (!GetSetTrackSendInfo_String || !GetSetTrackSendInfo_String(track, 0, sendIndex, SEND_MARKER, text, false))
+        return false;
+    stringToGuid(text, source);
+    return text[0] != 0;
 }
 
-// Mutes the sends of a track except the ones to Solo, and remembers which ones.
-static void MuteSends(ReaProject* project, MediaTrack* track, MediaTrack* solobus)
+// Null removes it. Returns false when REAPER can't store it.
+static bool SetSendMarker(MediaTrack* track, int sendIndex, const GUID* source)
 {
-    LoadMutedSends(project);
-    bool isChanged = false;
+    char text[64] = "";
+    if (source)
+        guidToString(source, text);
+    return GetSetTrackSendInfo_String && GetSetTrackSendInfo_String(track, 0, sendIndex, SEND_MARKER, text, true);
+}
+
+// Whether a muted send is muted because of its track, so that unmuting the track also unmutes the send. Otherwise the
+// user muted it.
+static bool IsMutedByPlugin(MediaTrack* track, int sendIndex)
+{
+    MutedSend send = GetMutedSend(track, sendIndex);
+    bool isTrackInList = false;
+    bool isTargetInList = false;
+    bool isSendInList = false;
+    int unknownIndexCount = 0;
+    for (const MutedSend& other : state->mutedSends)
+    {
+        if (!IsSameGuid(&other.source, &send.source))
+            continue;
+        isTrackInList = true;
+        if (!IsSameGuid(&other.target, &send.target))
+            continue;
+        isTargetInList = true;
+        if (other.hasMarker) // it stands for a send with a marker
+            continue;
+        if (other.index < 0)
+            unknownIndexCount++;
+        else if (other.index == send.index)
+            isSendInList = true;
+    }
+
+    GUID marker = {};
+    if (GetSendMarker(track, sendIndex, &marker))
+    {
+        if (!IsSameGuid(&marker, &send.source)) // a copy of another track
+            return true;
+        if (isTargetInList || state->isListDamaged)
+            return true;
+        // An older version leaves the marker when it unmutes the send. A muted track without any entries comes from
+        // another project, or from undo.
+        int flags = 0;
+        GetTrackState(track, &flags);
+        return !isTrackInList && (flags & TRACK_MUTED);
+    }
+
+    if (!isSendInList && unknownIndexCount == 0)
+        return false;
+    int mutedIndex = 0;
     int count = GetTrackNumSends(track, 0);
     for (int i = 0; i < count; i++)
     {
-        MediaTrack* target = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK");
-        if (target == solobus || GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0)
+        MutedSend other = GetMutedSend(track, i);
+        if (!IsSameGuid(&other.target, &send.target))
             continue;
+        if (GetSendMarker(track, i, &marker)) // an entry without an own marker is for this one
+            return false;
+        if (i < sendIndex && GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0)
+            mutedIndex++;
+    }
+    return isSendInList || mutedIndex < unknownIndexCount;
+}
+
+static MutedSend* FindUnmatchedEntry(const MutedSend* send, int index)
+{
+    for (MutedSend& entry : state->mutedSends)
+        if (!entry.isMatched
+            && entry.index == index
+            && IsSameGuid(&entry.source, &send->source)
+            && IsSameGuid(&entry.target, &send->target))
+            return &entry;
+    return nullptr;
+}
+
+// Updates the list and the markers for a muted track. With a Solo bus it also mutes the sends to all other tracks.
+// Changes the project only when something is different.
+static void SyncMutedSends(ReaProject* project, MediaTrack* track, MediaTrack* solobus)
+{
+    LoadMutedSends(project);
+    GUID trackGuid = *GetTrackGUID(track);
+
+    // First without changes, since the sends to the same target depend on each other.
+    state->ownSends.clear();
+    int count = GetTrackNumSends(track, 0);
+    for (int i = 0; i < count; i++)
+    {
+        if (solobus && (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") == solobus)
+            continue;
+        bool isMuted = GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0;
+        if (isMuted ? IsMutedByPlugin(track, i) : solobus != nullptr)
+            state->ownSends.push_back(i);
+    }
+
+    bool isChanged = false;
+    for (MutedSend& entry : state->mutedSends)
+        entry.isMatched = false;
+    int ownCount = (int)state->ownSends.size();
+    for (int i = 0, own = 0; i < count; i++)
+    {
+        GUID marker = {};
+        bool hasMarker = GetSendMarker(track, i, &marker);
+        if (own == ownCount || state->ownSends[own] != i)
+        {
+            if (hasMarker)
+                SetSendMarker(track, i, nullptr); // the user has unmuted the send since then
+            continue;
+        }
+        own++;
+
+        bool isMuted = GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0;
+        if (!isMuted)
+            SetTrackSendInfo_Value(track, 0, i, "B_MUTE", 1);
+        // A send that an older version muted gets no marker, so that opening its project changes nothing.
+        if (hasMarker ? !IsSameGuid(&marker, &trackGuid) : !isMuted)
+            hasMarker = SetSendMarker(track, i, &trackGuid);
 
         MutedSend send = GetMutedSend(track, i);
-        SetTrackSendInfo_Value(track, 0, i, "B_MUTE", 1);
-        if (IsMutedSend(&send)) // the user unmuted only the send
+        MutedSend* entry = FindUnmatchedEntry(&send, send.index);
+        if (!entry)
+            entry = FindUnmatchedEntry(&send, -1);
+        if (!entry)
+        {
+            state->mutedSends.push_back(send);
+            entry = &state->mutedSends.back();
+            isChanged = true;
+        }
+        entry->isMatched = true;
+        entry->hasMarker = hasMarker;
+    }
+
+    // Entries that had a marker are for sends that are gone, or that the user has unmuted. The marker also decides when
+    // another send to the same target has one.
+    for (int i = (int)state->mutedSends.size() - 1; i >= 0; i--)
+    {
+        const MutedSend* entry = &state->mutedSends[i];
+        if (entry->isMatched || !IsSameGuid(&entry->source, &trackGuid))
             continue;
-        state->mutedSends.push_back(send);
+        bool isObsolete = entry->hasMarker;
+        for (const MutedSend& other : state->mutedSends)
+            if (other.isMatched && other.hasMarker && IsSameGuid(&other.target, &entry->target))
+                isObsolete = true;
+        if (!isObsolete)
+            continue;
+        state->mutedSends.erase(state->mutedSends.begin() + i);
         isChanged = true;
     }
     if (isChanged)
         StoreMutedSends(project);
 }
 
-static void UnmuteSend(MediaTrack* track, const MutedSend* send)
-{
-    int index = 0;
-    int lastMuted = -1;
-    int count = GetTrackNumSends(track, 0);
-    for (int i = 0; i < count; i++)
-    {
-        MediaTrack* target = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK");
-        if (!IsSameGuid(GetTrackGUID(target), &send->target))
-            continue;
-        bool isMuted = GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0;
-        if (send->index < 0 ? isMuted : send->index == index)
-        {
-            SetTrackSendInfo_Value(track, 0, i, "B_MUTE", 0);
-            return;
-        }
-        if (isMuted)
-            lastMuted = i;
-        index++;
-    }
-
-    // The user removed another send to the same target since then.
-    if (lastMuted >= 0)
-        SetTrackSendInfo_Value(track, 0, lastMuted, "B_MUTE", 0);
-}
-
-// Unmutes the sends that MuteSends() muted.
+// Unmutes the sends that SyncMutedSends() muted.
 static void RestoreSends(ReaProject* project, MediaTrack* track)
 {
     LoadMutedSends(project);
+    state->ownSends.clear();
+    int count = GetTrackNumSends(track, 0);
+    for (int i = 0; i < count; i++)
+        if (GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0 && IsMutedByPlugin(track, i))
+            state->ownSends.push_back(i);
+    for (int i : state->ownSends)
+        SetTrackSendInfo_Value(track, 0, i, "B_MUTE", 0);
+
+    GUID marker = {};
+    for (int i = 0; i < count; i++)
+        if (GetSendMarker(track, i, &marker))
+            SetSendMarker(track, i, nullptr);
+
     bool isChanged = false;
     for (int i = (int)state->mutedSends.size() - 1; i >= 0; i--)
     {
         if (!IsSameGuid(&state->mutedSends[i].source, GetTrackGUID(track)))
             continue;
-        UnmuteSend(track, &state->mutedSends[i]);
         state->mutedSends.erase(state->mutedSends.begin() + i);
         isChanged = true;
     }
@@ -460,15 +581,15 @@ static void UpdateProject(ReaProject* project)
 {
     MediaTrack* solobus = GetSolobus(project);
     PreventUIRefresh(1);
-    state->listProject = nullptr;
+    state->isListStale = true;
     int trackCount = CountTracks(project);
     for (int i = 0; i < trackCount; i++)
     {
         MediaTrack* track = GetTrack(project, i);
-        if (!(GetTrackFlags(track) & TRACK_MUTED))
+        if (GetTrackFlags(track) & TRACK_MUTED)
+            SyncMutedSends(project, track, solobus);
+        else
             RestoreSends(project, track);
-        else if (solobus)
-            MuteSends(project, track, solobus);
     }
     UpdateSolo(project);
     PreventUIRefresh(-1);
@@ -478,6 +599,7 @@ static void UpdateProject(ReaProject* project)
 // since Init resets those of the sends to Mix.
 static bool HasMainSend(MediaTrack* track, MediaTrack* target, const SendChannels* channels)
 {
+    LoadMutedSends(EnumProjects(-1, nullptr, 0));
     int sendCount = GetTrackNumSends(track, 0);
     for (int i = 0; i < sendCount; i++)
     {
@@ -721,7 +843,11 @@ public:
     // Also comes with every change of the active project.
     void SetTrackListChange() override
     {
-        if (state)
+        if (!state)
+            return;
+        state->isListStale = true;
+        // REAPER empties a tab before it opens another project in it, which can have the same list.
+        if (CountTracks(nullptr) == 0)
             state->listProject = nullptr;
     }
 
@@ -747,17 +873,14 @@ public:
         // REAPER also calls this for a duplicated or pasted track before it is in the project.
         if (!GetTrackGUID(trackid))
             return;
-        // Unmuting also restores the sends of a project that was saved while the plugin was on.
-        if (!state->enabled && mute)
-            return;
-
         state->isBusy = true;
         PreventUIRefresh(1);
         ReaProject* project = EnumProjects(-1, nullptr, 0);
-        if (!mute)
+        // Also while the plugin is off, for a project that was saved while it was on. It mutes nothing then.
+        if (mute)
+            SyncMutedSends(project, trackid, state->enabled ? GetSolobus(project) : nullptr);
+        else
             RestoreSends(project, trackid);
-        else if (MediaTrack* solobus = GetSolobus(project))
-            MuteSends(project, trackid, solobus);
         PreventUIRefresh(-1);
         state->isBusy = false;
     }

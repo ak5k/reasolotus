@@ -7,12 +7,15 @@
 #define REAPERAPI_IMPLEMENT
 #include <reaper_plugin_functions.h>
 
-#define REQUIRED_API(name) {(void**)&name, #name}
+#define REQUIRED_API(name) {(void**)&name, #name, false}
+
+#define OPTIONAL_API(name) {(void**)&name, #name, true}
 
 struct ApiImport
 {
     void** pointer;
     const char* name;
+    bool isOptional;
 };
 
 static void ReportMissingFunction(const char* name)
@@ -48,6 +51,7 @@ static bool LoadApi(void* (*getFunction)(const char*))
         REQUIRED_API(GetParentTrack),
         REQUIRED_API(GetProjExtState),
         REQUIRED_API(GetSetMediaTrackInfo_String),
+        OPTIONAL_API(GetSetTrackSendInfo_String), // since REAPER 5.975
         REQUIRED_API(GetTrack),
         REQUIRED_API(GetTrackGUID),
         REQUIRED_API(GetTrackNumSends),
@@ -74,7 +78,7 @@ static bool LoadApi(void* (*getFunction)(const char*))
     for (const ApiImport& import : imports)
     {
         *import.pointer = getFunction(import.name);
-        if (!*import.pointer)
+        if (!*import.pointer && !import.isOptional)
         {
             ReportMissingFunction(import.name);
             return false;

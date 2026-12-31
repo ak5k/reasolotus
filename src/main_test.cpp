@@ -37,6 +37,8 @@ TEST(PluginEntryTest, LoadNamesTheFunctionThatReaperLacks)
 {
     for (const std::string& name : GetFakeFunctionNames())
     {
+        if (name == "GetSetTrackSendInfo_String") // which older versions lack
+            continue;
         SCOPED_TRACE(name);
         ResetFakeReaper();
         fakeReaper.missingFunctions.insert(name);

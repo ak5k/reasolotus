@@ -18,6 +18,7 @@
 * Tracks are soloed as PFL (post-fx).
 * If no tracks are soloed then Mix is monitored.
 * REAPER remembers whether ReaSolotus is on. Turning it on or off updates every open project.
+* The project stores which sends ReaSolotus muted: as a marker on each of these sends, and as a list that older versions read. Copies of a muted track therefore also get their sends back when they are unmuted.
 
 ![image](https://i.imgur.com/jSFMUHN.gif)
 
