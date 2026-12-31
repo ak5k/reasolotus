@@ -936,7 +936,7 @@ static int FindCommand(const char* idStr)
     return 0;
 }
 
-void RunFakeAction(const char* idStr)
+void RunFakeAction(const char* idStr, int value)
 {
     typedef bool (*Hook)(KbdSectionInfo*, int, int, int, int, HWND);
     int command = FindCommand(idStr);
@@ -944,7 +944,7 @@ void RunFakeAction(const char* idStr)
     fakeReaper.isActionRunning = true;
     for (const FakeRegistration& registration : fakeReaper.registrations)
         if (registration.type == "hookcommand2" && !isHandled)
-            isHandled = ((Hook)registration.pointer)(nullptr, command, 0, 0, 0, nullptr);
+            isHandled = ((Hook)registration.pointer)(nullptr, command, value, 0, 0, nullptr);
     fakeReaper.isActionRunning = false;
     EXPECT_TRUE(isHandled) << idStr;
     ExpectBalancedCalls();

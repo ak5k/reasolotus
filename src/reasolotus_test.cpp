@@ -200,6 +200,18 @@ TEST_F(ReaSolotusTest, ActionTogglesOnAndOff)
     EXPECT_EQ(GetFakeToggleState(INIT_ACTION), -1);
 }
 
+TEST_F(ReaSolotusTest, ReleasedMidiButtonDoesNotRunTheActionsAgain)
+{
+    RunFakeAction(TOGGLE_ACTION, 127);
+    RunFakeAction(TOGGLE_ACTION, 0);
+    EXPECT_EQ(GetFakeToggleState(TOGGLE_ACTION), 1);
+
+    RunFakeAction(INIT_ACTION, 127);
+    fakeReaper.console.clear();
+    RunFakeAction(INIT_ACTION, 0);
+    EXPECT_EQ(fakeReaper.console, "");
+}
+
 TEST_F(ReaSolotusTest, SoloedTracksAreMonitoredInsteadOfMix)
 {
     initialize();

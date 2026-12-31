@@ -788,7 +788,6 @@ static bool
 CommandHook(KbdSectionInfo* sec, const int command, const int val, const int valhw, const int relmode, HWND hwnd)
 {
     (void)sec;
-    (void)val;
     (void)valhw;
     (void)relmode;
     (void)hwnd;
@@ -796,7 +795,8 @@ CommandHook(KbdSectionInfo* sec, const int command, const int val, const int val
     if (!state || (command != state->initCommandId && command != state->commandId))
         return false;
 
-    if (state->isBusy)
+    // REAPER runs the action again with 0 when a MIDI button is released.
+    if (val == 0 || state->isBusy)
         return true;
 
     state->isBusy = true;

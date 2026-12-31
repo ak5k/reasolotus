@@ -136,7 +136,8 @@ FakeSend* AddFakeSend(FakeTrack* source, FakeTrack* target); // valid until the 
 void DeleteFakeSend(FakeSend* send);
 void SoloFakeTrack(FakeTrack* track, bool isSoloed);
 void MuteFakeTrack(FakeTrack* track, bool isMuted);
-void RunFakeAction(const char* idStr);
+// The value is 63 for a key or a button in REAPER, and 0 when a MIDI CC button is released.
+void RunFakeAction(const char* idStr, int value = 63);
 
 // The on/off state that the action list shows, or -1 for none
 int GetFakeToggleState(const char* idStr);
