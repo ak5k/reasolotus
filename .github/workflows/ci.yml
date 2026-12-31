@@ -15,11 +15,16 @@ jobs:
 
   test-linux:
     name: test-${{ matrix.preset }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        preset: [ci, asan]
+        preset: [ci, asan, tsan]
+        os: [ubuntu-latest]
+        include:
+          # The realtime sanitizer needs Clang 20 or later.
+          - preset: rtsan
+            os: ubuntu-26.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7
