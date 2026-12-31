@@ -818,11 +818,11 @@ TEST_F(ReaSolotusTest, InitReplacesTheParentSendOfATrackThatAlsoHasASidechainSen
     snare->folderDepth = -1;
     kick->channelCount = 4;
     FakeSend sidechains[] = {
-        {snare, kick, false, 0,       0, 2, 1.}, // to channels 3 and 4
-        {snare, kick,  true, 0,       0, 0, 1.}, // muted by the user
-        {snare, kick, false, 0,      -1, 0, 1.}, // only MIDI
-        {snare, kick, false, 0, 1 << 10, 0, 1.}, // only the left channel
-        {snare, kick, false, 0,       0, 0, 0.}, // turned down
+        {snare, kick, false, 0, 0, 2, 1.}, // to channels 3 and 4
+        {snare, kick, true, 0, 0, 0, 1.}, // muted by the user
+        {snare, kick, false, 0, -1, 0, 1.}, // only MIDI
+        {snare, kick, false, 0, 1 << 10, 0, 1., 0}, // only the left channel
+        {snare, kick, false, 0, 0, 0, 0.}, // turned down
     };
     std::vector<FakeSend>* sends = &fakeReaper.activeProject->sends;
     for (const FakeSend& sidechain : sidechains)
@@ -859,4 +859,75 @@ TEST_F(ReaSolotusTest, SecondInitReplacesARestoredParentSendWhenTheSendToMixIsMu
     RunFakeAction(INIT_ACTION);
     EXPECT_FALSE(kick->sendsToParent);
     EXPECT_EQ(GetFakeSendMutes(kick, mix), "10");
+}
+
+TEST_F(ReaSolotusTest, InitDoesNotDependOnThePreferencesForNewTracksAndSends)
+{
+    fakeReaper.newTrackVolume = 0.5;
+    fakeReaper.newTrackSendsToParent = false;
+    fakeReaper.newSend = {nullptr, nullptr, false, 1, -1, 0, 0.25, 31};
+    initialize();
+    EXPECT_EQ(solo->volume, 1.);
+    EXPECT_EQ(mix->volume, 1.);
+    EXPECT_TRUE(solo->sendsToParent);
+    EXPECT_FALSE(mix->sendsToParent);
+    for (const FakeSend& send : fakeReaper.activeProject->sends)
+    {
+        SCOPED_TRACE(send.source->name + " to " + send.target->name);
+        EXPECT_EQ(send.volume, 1.);
+        EXPECT_EQ(send.mode, send.target == solo ? 3 : 0);
+        EXPECT_EQ(send.midiFlags, 0);
+        EXPECT_TRUE(HasFakeSendValidChannels(&send));
+    }
+}
+
+struct ParentSendCase
+{
+    int childChannels;
+    int parentChannels;
+    int offset;
+    int count;
+    int expectedSource; // as I_SRCCHAN
+    int expectedTarget; // as I_DSTCHAN
+};
+
+TEST_F(ReaSolotusTest, InitKeepsTheChannelsOfTheParentSend)
+{
+    const ParentSendCase cases[] = {
+        {2, 2, 0, 0,       0,        0},
+        {4, 4, 0, 0, 2 << 10,        0},
+        {4, 2, 0, 0,       0,        0}, // the parent track has no room for more
+        {2, 4, 2, 0,       0,        2}, // a sidechain
+        {4, 8, 2, 2,       0,        2},
+        {6, 8, 4, 0, 2 << 10,        4},
+        {2, 4, 1, 0,       0,        1},
+        {2, 4, 3, 1, 1 << 10, 3 | 1024}, // one channel to one channel
+        {4, 4, 3, 0, 1 << 10, 3 | 1024},
+        {4, 8, 0, 3, 2 << 10,        0}, // a send can't have 3 channels
+        {4, 4, 1, 3,       0,        1},
+    };
+    for (const ParentSendCase& parentSend : cases)
+    {
+        SCOPED_TRACE(testing::Message() << "case " << &parentSend - cases);
+        OpenFakeProject();
+        FakeTrack* parent = AddFakeTrack("Parent", 1);
+        FakeTrack* child = AddFakeTrack("Child", -1);
+        parent->channelCount = parentSend.parentChannels;
+        child->channelCount = parentSend.childChannels;
+        child->parentSendOffset = parentSend.offset;
+        child->parentSendCount = parentSend.count;
+        initialize();
+        const FakeSend* send = FindFakeSend(child, parent);
+        ASSERT_TRUE(send);
+        EXPECT_EQ(send->sourceChannels, parentSend.expectedSource);
+        EXPECT_EQ(send->targetChannels, parentSend.expectedTarget);
+        EXPECT_TRUE(HasFakeSendValidChannels(send));
+
+        // The same folder again finds the send from the first time.
+        child->sendsToParent = true;
+        parent->folderDepth = 1;
+        child->folderDepth = -1;
+        RunFakeAction(INIT_ACTION);
+        EXPECT_EQ(GetFakeSendMutes(child, parent), "0");
+    }
 }

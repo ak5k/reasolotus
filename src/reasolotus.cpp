@@ -161,7 +161,9 @@ static MediaTrack* CreateBus(const char* name, bool sendsToMaster)
     InsertTrackAtIndex(GetNumTracks(), false);
     MediaTrack* bus = GetTrack(nullptr, GetNumTracks() - 1);
     GetSetMediaTrackInfo_String(bus, "P_NAME", (char*)name, true);
+    // These would otherwise follow the user's preferences for new tracks.
     SetMediaTrackInfo_Value(bus, "B_MAINSEND", sendsToMaster);
+    SetMediaTrackInfo_Value(bus, "D_VOL", 1);
     SetMediaTrackInfo_Value(bus, "B_SOLO_DEFEAT", 1);
 
     SetOnlyTrackSelected(bus);
@@ -174,47 +176,34 @@ static MediaTrack* CreateBus(const char* name, bool sendsToMaster)
     return bus;
 }
 
-int BuildSourceChannelSpec(int channelCount)
+static void SetSendValue(MediaTrack* track, int sendIndex, const char* name, double value)
 {
-    int sourceChannelSpec = 0;
-
-    if (channelCount <= 0)
-        return sourceChannelSpec;
-
-    if (channelCount == 1)
-        sourceChannelSpec = 1;
-    else if (channelCount > 2)
-        sourceChannelSpec = channelCount / 2;
-
-    return sourceChannelSpec;
+    if (GetTrackSendInfo_Value(track, 0, sendIndex, name) != value)
+        SetTrackSendInfo_Value(track, 0, sendIndex, name, value);
 }
 
+// The value of I_SRCCHAN for the first channels of a track. The count is 1 or even.
+static int GetSourceChannels(int count)
+{
+    if (count == 1)
+        return 1 << 10;
+    return count == 2 ? 0 : (count / 2) << 10;
+}
+
+// REAPER sends silence when either track has fewer channels than the send.
 void SanitizeSendToBus(MediaTrack* sendTrack, MediaTrack* receiveBus)
 {
-    if (sendTrack == nullptr || receiveBus == nullptr)
-        return;
+    int trackChannels = (int)GetMediaTrackInfo_Value(sendTrack, "I_NCHAN");
+    int busChannels = (int)GetMediaTrackInfo_Value(receiveBus, "I_NCHAN");
+    int sourceChannels = GetSourceChannels(std::min(trackChannels, busChannels));
 
     int sendCount = GetTrackNumSends(sendTrack, 0);
-    for (int sendIdx = 0; sendIdx < sendCount; sendIdx++)
+    for (int i = 0; i < sendCount; i++)
     {
-        MediaTrack* sendDst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(sendTrack, 0, sendIdx, "P_DESTTRACK");
-        if (sendDst != receiveBus)
+        if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(sendTrack, 0, i, "P_DESTTRACK") != receiveBus)
             continue;
-
-        int trackChannels = (int)GetMediaTrackInfo_Value(sendTrack, "I_NCHAN");
-        int busChannels = (int)GetMediaTrackInfo_Value(receiveBus, "I_NCHAN");
-        int sendChannelCount = std::min(trackChannels, busChannels);
-
-        if (sendChannelCount <= 0)
-            continue;
-
-        if (sendChannelCount > 1 && (sendChannelCount % 2) != 0)
-            sendChannelCount--;
-
-        int sourceChannelSpec = BuildSourceChannelSpec(sendChannelCount);
-
-        SetTrackSendInfo_Value(sendTrack, 0, sendIdx, "I_SRCCHAN", sourceChannelSpec << 10);
-        SetTrackSendInfo_Value(sendTrack, 0, sendIdx, "I_DSTCHAN", 0);
+        SetSendValue(sendTrack, i, "I_SRCCHAN", sourceChannels);
+        SetSendValue(sendTrack, i, "I_DSTCHAN", 0);
     }
 }
 
@@ -246,28 +235,37 @@ void SanitizeSoloBusChannels(MediaTrack* mixbus, MediaTrack* solobus)
         SetMediaTrackInfo_Value(solobus, "I_NCHAN", mixbusChannels);
 }
 
-void ConfigureSendChannels(int trackSendId, MediaTrack* sendTrack)
+// The channels of a send that does what the parent send of a track does.
+struct SendChannels
 {
-    if (trackSendId < 0)
-        return;
+    int source; // as I_SRCCHAN
+    int target; // as I_DSTCHAN
+};
 
-    int sendNumChannels = (int)GetMediaTrackInfo_Value(sendTrack, "I_NCHAN");
-    int sendChannelCount = sendNumChannels;
-
-    if (sendChannelCount > 1 && (sendChannelCount % 2) != 0)
-        sendChannelCount--;
-
-    int sourceChannelSpec = BuildSourceChannelSpec(sendChannelCount);
-
-    SetTrackSendInfo_Value(sendTrack, 0, trackSendId, "I_SRCCHAN", sourceChannelSpec << 10);
-    SetTrackSendInfo_Value(sendTrack, 0, trackSendId, "I_DSTCHAN", 0);
+static SendChannels GetParentSendChannels(MediaTrack* track, MediaTrack* parent)
+{
+    int trackChannels = (int)GetMediaTrackInfo_Value(track, "I_NCHAN");
+    int offset = (int)GetMediaTrackInfo_Value(track, "C_MAINSEND_OFFS");
+    int count = (int)GetMediaTrackInfo_Value(track, "C_MAINSEND_NCH"); // 0 for all
+    int available = std::min(trackChannels, (int)GetMediaTrackInfo_Value(parent, "I_NCHAN") - offset);
+    count = count == 0 ? available : std::min(count, available);
+    if (count > 1 && count % 2 != 0) // which a send can't have
+        count += count < available ? 1 : -1;
+    if (count <= 1)
+        return {GetSourceChannels(1), offset | 1024};
+    return {GetSourceChannels(count), offset};
 }
 
-int CreateManagedSend(MediaTrack* sendTrack, MediaTrack* receiveTrack)
+// Doesn't use the user's preferences for new sends, so that the levels stay the same.
+static int CreateManagedSend(MediaTrack* sendTrack, MediaTrack* receiveTrack, int mode, SendChannels channels)
 {
-    int trackSendId = CreateTrackSend(sendTrack, receiveTrack);
-    ConfigureSendChannels(trackSendId, sendTrack);
-    return trackSendId;
+    int sendIndex = CreateTrackSend(sendTrack, receiveTrack);
+    SetSendValue(sendTrack, sendIndex, "D_VOL", 1);
+    SetSendValue(sendTrack, sendIndex, "I_SENDMODE", mode);
+    SetSendValue(sendTrack, sendIndex, "I_MIDIFLAGS", 0);
+    SetSendValue(sendTrack, sendIndex, "I_SRCCHAN", channels.source);
+    SetSendValue(sendTrack, sendIndex, "I_DSTCHAN", channels.target);
+    return sendIndex;
 }
 
 // The flags that GetTrackState() gives. A track counts as neither muted nor soloed while the plugin is off.
@@ -515,8 +513,9 @@ static void UpdateProject(ReaProject* project)
     PreventUIRefresh(-1);
 }
 
-// Whether a track already has a send that does what its parent send does.
-static bool HasReplacedParentSend(MediaTrack* track, MediaTrack* target, bool isTargetMix)
+// Whether a track already has a send that does what its parent send does. Without channels it can use any, since Init
+// resets those of the sends to Mix.
+static bool HasReplacedParentSend(MediaTrack* track, MediaTrack* target, const SendChannels* channels)
 {
     int sendCount = GetTrackNumSends(track, 0);
     for (int i = 0; i < sendCount; i++)
@@ -527,11 +526,14 @@ static bool HasReplacedParentSend(MediaTrack* track, MediaTrack* target, bool is
             continue;
         if (GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0 && !IsMutedByPlugin(track, i))
             continue;
-        // Init resets the channels of every send to Mix. The others can be sidechains, or only send MIDI (-1).
-        int sourceChannels = (int)GetTrackSendInfo_Value(track, 0, i, "I_SRCCHAN");
-        bool isMono = sourceChannels >> 10 == 1;
-        bool isMainInput = GetTrackSendInfo_Value(track, 0, i, "I_DSTCHAN") == 0;
-        if (isTargetMix || (sourceChannels >= 0 && (sourceChannels & 1023) == 0 && !isMono && isMainInput))
+        if (!channels)
+            return true;
+        // Others can be sidechains, or only send MIDI (-1). The tracks may have got more channels since an earlier
+        // Init.
+        int source = (int)GetTrackSendInfo_Value(track, 0, i, "I_SRCCHAN");
+        bool isFromFirstChannel = source >= 0 && (source & 1023) == 0;
+        bool isSameWidth = (source >> 10 == 1) == (channels->source >> 10 == 1);
+        if (isFromFirstChannel && isSameWidth && GetTrackSendInfo_Value(track, 0, i, "I_DSTCHAN") == channels->target)
             return true;
     }
     return false;
@@ -571,9 +573,9 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
 
         if (!HasSend(tr, solobus) && tr != solobus)
         {
-            int j = CreateManagedSend(tr, solobus);
-            SetTrackSendInfo_Value(tr, 0, j, "B_MUTE", (tr == mixbus) ? 0 : 1);
-            SetTrackSendInfo_Value(tr, 0, j, "I_SENDMODE", 3);
+            // Init sets the channels of all sends to the buses at the end.
+            int j = CreateManagedSend(tr, solobus, 3, {0, 0});
+            SetSendValue(tr, j, "B_MUTE", (tr == mixbus) ? 0 : 1);
         }
 
         MediaTrack* parent = GetParentTrack(tr);
@@ -587,9 +589,12 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
             // The sends to the old Mix are gone together with it.
             if (isMixReplaced && !HasOutputBesidesSolo(tr, solobus))
                 hasOutput = true;
-            if (hasParentSend ? !HasReplacedParentSend(tr, target, target == mixbus)
+            SendChannels channels = {0, 0};
+            if (target != mixbus)
+                channels = GetParentSendChannels(tr, target);
+            if (hasParentSend ? !HasReplacedParentSend(tr, target, target == mixbus ? nullptr : &channels)
                               : hasOutput && !HasSend(tr, target))
-                CreateManagedSend(tr, target);
+                CreateManagedSend(tr, target, 0, channels);
             if (isMixNew && !hasOutput)
                 AppendTrack(&unroutedTracks, i);
 

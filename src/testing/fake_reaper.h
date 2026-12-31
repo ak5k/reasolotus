@@ -21,7 +21,10 @@ struct FakeTrack
     bool isSelected = false;
     bool isSoloDefeated = false;
     bool sendsToParent = true; // to the master track, when it is not in a folder
+    int parentSendOffset = 0;  // as C_MAINSEND_OFFS
+    int parentSendCount = 0;   // as C_MAINSEND_NCH
     int hardwareOutputCount = 0;
+    double volume = 1.;
 };
 
 struct FakeSend
@@ -33,6 +36,7 @@ struct FakeSend
     int sourceChannels; // as I_SRCCHAN
     int targetChannels; // as I_DSTCHAN
     double volume;
+    int midiFlags; // as I_MIDIFLAGS
 };
 
 struct FakeProject
@@ -57,7 +61,8 @@ struct FakeRegistration
 };
 
 // Models what the comments of the REAPER SDK say, and what REAPER 7.86 does:
-// - A new send is unmuted, post-fader and stereo, and the sends of a track are in the order of their target tracks.
+// - A new send is unmuted, and gets its volume, mode, and channels from the preferences, as a new track does. The sends
+// of a track are in the order of their target tracks.
 // - Loading the plugin and a change of the tracks, folders, sends, or active project call SetTrackListChange() and then
 //   repeat the mute and solo state of every track, also while the plugin is still in the API call that made the change.
 //   A new active project repeats the states once before that, too.
@@ -74,6 +79,10 @@ struct FakeReaper
     std::string console;
     std::map<std::string, FakeSetting> settings; // of SetExtState(), by "extension/key"
     int soloInPlace = 1;                         // the default solo mode, 0 ignores routing
+    // The user's preferences for new tracks and sends, which the API functions follow
+    double newTrackVolume = 1.;
+    bool newTrackSendsToParent = true;
+    FakeSend newSend = {nullptr, nullptr, false, 0, 0, 0, 1., 0};
 
     std::set<std::string> missingFunctions; // that this version of REAPER doesn't have
     std::vector<FakeRegistration> registrations;
@@ -121,4 +130,5 @@ FakeSend* FindFakeSend(const FakeTrack* source, const FakeTrack* target);
 std::string GetFakeSendMutes(const FakeTrack* source, const FakeTrack* target); // "1" or "0" for each send to it
 int CountFakeSends(const FakeTrack* source);
 int GetSourceChannelCount(const FakeSend* send);
+bool HasFakeSendValidChannels(const FakeSend* send); // otherwise REAPER sends silence
 std::string GetFakeGuid(const FakeTrack* track);

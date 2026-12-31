@@ -247,6 +247,10 @@ static double FakeGetMediaTrackInfo_Value(MediaTrack* handle, const char* name)
         return track->isMuted;
     if (!strcmp(name, "B_MAINSEND"))
         return track->sendsToParent;
+    if (!strcmp(name, "C_MAINSEND_OFFS"))
+        return track->parentSendOffset;
+    if (!strcmp(name, "C_MAINSEND_NCH"))
+        return track->parentSendCount;
     if (!strcmp(name, "B_SOLO_DEFEAT"))
         return track->isSoloDefeated;
     ADD_FAILURE() << "The fake doesn't model the track value " << name;
@@ -268,6 +272,8 @@ static bool FakeSetMediaTrackInfo_Value(MediaTrack* handle, const char* name, do
         }
         track->channelCount = count;
     }
+    else if (!strcmp(name, "D_VOL"))
+        track->volume = value;
     else if (!strcmp(name, "I_FOLDERDEPTH"))
     {
         track->folderDepth = (int)value;
@@ -319,7 +325,9 @@ static FakeTrack* InsertTrack(FakeProject* project, int index, const char* name)
 static void FakeInsertTrackAtIndex(int index, bool)
 {
     FakeProject* project = fakeReaper.activeProject;
-    InsertTrack(project, std::clamp(index, 0, (int)project->tracks.size()), "");
+    FakeTrack* track = InsertTrack(project, std::clamp(index, 0, (int)project->tracks.size()), "");
+    track->sendsToParent = fakeReaper.newTrackSendsToParent;
+    track->volume = fakeReaper.newTrackVolume;
     NotifyTrackListChange();
 }
 
@@ -460,7 +468,10 @@ static int FakeCreateTrackSend(MediaTrack* sourceHandle, MediaTrack* targetHandl
         ADD_FAILURE() << source->name << " can't send to a track of another project.";
         return -1;
     }
-    project->sends.push_back({source, target, false, 0, 0, 0, 1.});
+    FakeSend added = fakeReaper.newSend;
+    added.source = source;
+    added.target = target;
+    project->sends.push_back(added);
     int position = (int)project->sends.size() - 1;
     std::vector<int> sends = FindSends(project, source, 0);
     int index = (int)(std::find(sends.begin(), sends.end(), position) - sends.begin());
@@ -496,6 +507,8 @@ static double FakeGetTrackSendInfo_Value(MediaTrack* handle, int category, int i
         return send->targetChannels;
     if (!strcmp(name, "D_VOL"))
         return send->volume;
+    if (!strcmp(name, "I_MIDIFLAGS"))
+        return send->midiFlags;
     ADD_FAILURE() << "The fake doesn't model the send value " << name;
     return 0.;
 }
@@ -526,6 +539,10 @@ static bool FakeSetTrackSendInfo_Value(MediaTrack* handle, int category, int ind
         changed.targetChannels = (int)value;
         isValid = changed.targetChannels >= 0 && (changed.targetChannels & 1023) < 128;
     }
+    else if (!strcmp(name, "D_VOL"))
+        changed.volume = value;
+    else if (!strcmp(name, "I_MIDIFLAGS"))
+        changed.midiFlags = (int)value;
     else
         isValid = false;
     if (!isValid)
@@ -914,6 +931,18 @@ int GetSourceChannelCount(const FakeSend* send)
     if (count == 0)
         return 2;
     return count == 1 ? 1 : count * 2;
+}
+
+bool HasFakeSendValidChannels(const FakeSend* send)
+{
+    int count = GetSourceChannelCount(send);
+    int sourceOffset = send->sourceChannels & 1023;
+    int targetOffset = send->targetChannels & 1023;
+    bool isMixedToMono = (send->targetChannels & 1024) != 0;
+    int targetCount = isMixedToMono ? 1 : count == 1 ? 2 : count;
+    return count > 0
+        && sourceOffset + count <= send->source->channelCount
+        && targetOffset + targetCount <= send->target->channelCount;
 }
 
 std::string GetFakeGuid(const FakeTrack* track)
