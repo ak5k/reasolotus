@@ -471,9 +471,7 @@ static bool FakeRemoveTrackSend(MediaTrack* handle, int category, int index)
     FakeSend* send = GetSendOrFail(handle, category, index);
     if (!send)
         return false;
-    std::vector<FakeSend>& sends = FindProjectOfTrack((FakeTrack*)handle)->sends;
-    sends.erase(sends.begin() + (send - sends.data()));
-    NotifyTrackListChange();
+    DeleteFakeSend(send);
     return true;
 }
 
@@ -741,6 +739,13 @@ void RestartFakeReaper()
             saved.insert(setting);
     fakeReaper.settings = saved;
     EXPECT_EQ(LoadFakePlugin(), 1);
+}
+
+void DeleteFakeSend(FakeSend* send)
+{
+    std::vector<FakeSend>& sends = FindProjectOfTrack(send->source)->sends;
+    sends.erase(sends.begin() + (send - sends.data()));
+    NotifyTrackListChange();
 }
 
 FakeProject* OpenFakeProject()

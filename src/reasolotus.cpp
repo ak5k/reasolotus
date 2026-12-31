@@ -522,19 +522,27 @@ static void MuteSends(ReaProject* project, MediaTrack* track, MediaTrack* solobu
 static void UnmuteSend(MediaTrack* track, const MutedSend* send)
 {
     int index = 0;
+    int lastMuted = -1;
     int count = GetTrackNumSends(track, 0);
     for (int i = 0; i < count; i++)
     {
         MediaTrack* target = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK");
         if (!IsSameGuid(GetTrackGUID(target), &send->target))
             continue;
-        if (send->index < 0 ? GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0 : send->index == index)
+        bool isMuted = GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0;
+        if (send->index < 0 ? isMuted : send->index == index)
         {
             SetTrackSendInfo_Value(track, 0, i, "B_MUTE", 0);
             return;
         }
+        if (isMuted)
+            lastMuted = i;
         index++;
     }
+
+    // The user removed another send to the same target since then.
+    if (lastMuted >= 0)
+        SetTrackSendInfo_Value(track, 0, lastMuted, "B_MUTE", 0);
 }
 
 // Unmutes the sends that MuteSends() muted.

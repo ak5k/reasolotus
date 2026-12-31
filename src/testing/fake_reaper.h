@@ -104,6 +104,7 @@ void ReopenFakeProject(std::unique_ptr<FakeProject> project);        // in a new
 FakeTrack* AddFakeTrack(const char* name, int folderDepth = 0);
 void DeleteFakeTrack(FakeTrack* track);
 FakeSend* AddFakeSend(FakeTrack* source, FakeTrack* target); // valid until the next change of the sends
+void DeleteFakeSend(FakeSend* send);
 void SoloFakeTrack(FakeTrack* track, bool isSoloed);
 void MuteFakeTrack(FakeTrack* track, bool isMuted);
 void RunFakeAction(const char* idStr);

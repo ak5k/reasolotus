@@ -751,3 +751,17 @@ TEST_F(ReaSolotusTest, TurningOffRestoresTheSendsWithoutTheSoloBus)
     MuteFakeTrack(kick, false);
     EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
 }
+
+TEST_F(ReaSolotusTest, UnmutingRestoresASendWhoseIndexChanged)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    AddFakeSend(kick, reverb)->isMuted = true; // by the user
+    AddFakeSend(kick, reverb);
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    DeleteFakeSend(FindFakeSend(kick, reverb));
+    EXPECT_EQ(GetFakeSendMutes(kick, reverb), "1");
+    MuteFakeTrack(kick, false);
+    EXPECT_EQ(GetFakeSendMutes(kick, reverb), "0");
+}
