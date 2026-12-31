@@ -150,50 +150,28 @@ MediaTrack* GetMixbus(ReaProject* project)
     return FindTrackByStoredGuid(project, "Mix");
 }
 
-void CreateMixBus(MediaTrack* res)
-{
-    if (res == nullptr)
-    {
-        InsertTrackAtIndex(GetNumTracks(), false);
-        res = GetTrack(0, GetNumTracks() - 1);
-        GetSetMediaTrackInfo_String(res, "P_NAME", (char*)"Mix", true);
-        SetMediaTrackInfo_Value(res, "B_MAINSEND", 0);
-        SetMediaTrackInfo_Value(res, "B_SOLO_DEFEAT", 1);
-
-        SetOnlyTrackSelected(res);
-        ReorderSelectedTracks(0, 0);
-        SetTrackSelected(res, false);
-    }
-
-    GUID* guid = GetTrackGUID(res);
-    char guidText[512];
-    guidToString(guid, guidText);
-    SetProjExtState(0, EXTNAME, "Mix", guidText);
-}
-
 MediaTrack* GetSolobus(ReaProject* project)
 {
     return FindTrackByStoredGuid(project, "Solo");
 }
 
-void CreateSoloBus(MediaTrack* res)
+// Adds the bus above the other tracks of the active project.
+static MediaTrack* CreateBus(const char* name, bool sendsToMaster)
 {
-    if (res == nullptr)
-    {
-        InsertTrackAtIndex(GetNumTracks(), false);
-        res = GetTrack(0, GetNumTracks() - 1);
-        GetSetMediaTrackInfo_String(res, "P_NAME", (char*)"Solo", true);
-        SetMediaTrackInfo_Value(res, "B_SOLO_DEFEAT", 1);
+    InsertTrackAtIndex(GetNumTracks(), false);
+    MediaTrack* bus = GetTrack(nullptr, GetNumTracks() - 1);
+    GetSetMediaTrackInfo_String(bus, "P_NAME", (char*)name, true);
+    SetMediaTrackInfo_Value(bus, "B_MAINSEND", sendsToMaster);
+    SetMediaTrackInfo_Value(bus, "B_SOLO_DEFEAT", 1);
 
-        SetOnlyTrackSelected(res);
-        ReorderSelectedTracks(0, 0);
-        SetTrackSelected(res, false);
-    }
+    SetOnlyTrackSelected(bus);
+    ReorderSelectedTracks(0, 0);
+    SetTrackSelected(bus, false);
 
-    GUID* guid = GetTrackGUID(res);
-    char guidText[512];
-    guidToString(guid, guidText);
-    SetProjExtState(0, EXTNAME, "Solo", guidText);
+    char guidText[64] = "";
+    guidToString(GetTrackGUID(bus), guidText);
+    SetProjExtState(nullptr, EXTNAME, name, guidText);
+    return bus;
 }
 
 int BuildSourceChannelSpec(int channelCount)
@@ -292,15 +270,30 @@ int CreateManagedSend(MediaTrack* sendTrack, MediaTrack* receiveTrack)
     return trackSendId;
 }
 
-void Organize()
+static bool HasOutputBesidesSolo(MediaTrack* track, MediaTrack* solobus)
 {
-    MediaTrack* mixbus = GetMixbus(nullptr);
-    MediaTrack* solobus = GetSolobus(nullptr);
+    if (GetMediaTrackInfo_Value(track, "B_MAINSEND") > 0 || GetTrackNumSends(track, 1) > 0)
+        return true;
+    int sendCount = GetTrackNumSends(track, 0);
+    for (int i = 0; i < sendCount; i++)
+        if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") != solobus)
+            return true;
+    return false;
+}
+
+// Appends a line with the number and the name of a track in the active project.
+static void AppendTrack(std::string* list, int index)
+{
+    int flags = 0;
+    const char* name = GetTrackState(GetTrack(nullptr, index), &flags);
+    list->append(std::to_string(index + 1)).append(" ").append(name ? name : "").append("\n");
+}
+
+static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, bool isMixReplaced)
+{
     bool folderFound = false;
     int trackCount = GetNumTracks();
-
-    if (!mixbus || !solobus)
-        return;
+    std::string unroutedTracks;
 
     for (int i = 0; i < trackCount; i++)
     {
@@ -323,8 +316,13 @@ void Organize()
             // A track that sends to Mix from an earlier Init has no parent send anymore.
             MediaTrack* target = parent != nullptr && parent != solobus ? parent : mixbus;
             bool hasOutput = GetMediaTrackInfo_Value(tr, "B_MAINSEND") > 0 || HasSend(tr, mixbus);
+            // The sends to the old Mix are gone together with it.
+            if (isMixReplaced && !HasOutputBesidesSolo(tr, solobus))
+                hasOutput = true;
             if (hasOutput && !HasSend(tr, target))
                 CreateManagedSend(tr, target);
+            if (isMixNew && !hasOutput)
+                AppendTrack(&unroutedTracks, i);
 
             for (int j = GetTrackNumSends(tr, 0) - 1; j >= 0 && target != mixbus; j--)
             {
@@ -350,6 +348,13 @@ void Organize()
 
     if (folderFound)
         ShowConsoleMsg("ReaSolotus: Folders not supported. Use sends instead. \n");
+    if (!unroutedTracks.empty())
+    {
+        ShowConsoleMsg(
+            "ReaSolotus: These tracks have no parent send, and get no send to Mix. Add one if you need it:\n"
+        );
+        ShowConsoleMsg(unroutedTracks.c_str());
+    }
 
     SNM_SetIntConfigVar("soloip", 0);
 }
@@ -596,17 +601,18 @@ void Initialize()
 {
     Undo_BeginBlock();
 
+    char mixGuid[64] = "";
+    GetProjExtState(nullptr, EXTNAME, "Mix", mixGuid, sizeof(mixGuid));
     MediaTrack* mixbus = GetMixbus(nullptr);
     MediaTrack* solobus = GetSolobus(nullptr);
+    bool isMixNew = !mixbus;
+    bool isMixReplaced = isMixNew && mixGuid[0]; // the user deleted the one from an earlier Init
     if (!mixbus)
-        CreateMixBus(mixbus);
+        mixbus = CreateBus("Mix", false);
     if (!solobus)
-        CreateSoloBus(solobus);
+        solobus = CreateBus("Solo", true);
 
-    mixbus = GetMixbus(nullptr);
-    solobus = GetSolobus(nullptr);
-
-    Organize();
+    Organize(mixbus, solobus, isMixNew, isMixReplaced);
     SanitizeSoloBusChannels(mixbus, solobus);
     SanitizeAllSendsToBuses(mixbus, solobus);
     UpdateProject(EnumProjects(-1, nullptr, 0));

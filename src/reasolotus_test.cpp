@@ -765,3 +765,49 @@ TEST_F(ReaSolotusTest, UnmutingRestoresASendWhoseIndexChanged)
     MuteFakeTrack(kick, false);
     EXPECT_EQ(GetFakeSendMutes(kick, reverb), "0");
 }
+
+TEST_F(ReaSolotusTest, InitRoutesTheTracksToANewMixAfterMixWasDeleted)
+{
+    initialize();
+    FakeTrack* reverb = AddFakeTrack("Reverb");
+    FakeTrack* click = AddFakeTrack("Click");
+    click->hardwareOutputCount = 1;
+    click->sendsToParent = false;
+    AddFakeSend(snare, reverb);
+    RunFakeAction(INIT_ACTION);
+    DeleteFakeTrack(mix);
+    fakeReaper.console.clear();
+
+    initialize();
+    for (FakeTrack* track : {kick, reverb})
+    {
+        SCOPED_TRACE(track->name);
+        const FakeSend* send = FindFakeSend(track, mix);
+        ASSERT_TRUE(send);
+        EXPECT_FALSE(send->isMuted);
+        EXPECT_EQ(CountFakeSends(track), 2);
+    }
+    EXPECT_FALSE(FindFakeSend(mix, solo)->isMuted);
+    // These have another output, so only the user knows whether they belong in Mix.
+    EXPECT_FALSE(FindFakeSend(snare, mix));
+    EXPECT_FALSE(FindFakeSend(click, mix));
+    EXPECT_NE(fakeReaper.console.find("no send to Mix"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeReaper.console.find("4 Snare\n"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeReaper.console.find("6 Click\n"), std::string::npos) << fakeReaper.console;
+    EXPECT_EQ(fakeReaper.console.find("Kick"), std::string::npos) << fakeReaper.console;
+}
+
+TEST_F(ReaSolotusTest, FirstInitNamesTheTracksWithoutAParentSend)
+{
+    kick->sendsToParent = false;
+    initialize();
+    // It was silent before, too, so it stays that way.
+    EXPECT_FALSE(FindFakeSend(kick, mix));
+    EXPECT_NE(fakeReaper.console.find("no send to Mix"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeReaper.console.find("3 Kick\n"), std::string::npos) << fakeReaper.console;
+    EXPECT_EQ(fakeReaper.console.find("Snare"), std::string::npos) << fakeReaper.console;
+
+    fakeReaper.console.clear();
+    RunFakeAction(INIT_ACTION);
+    EXPECT_EQ(fakeReaper.console.find("no send to Mix"), std::string::npos) << fakeReaper.console;
+}

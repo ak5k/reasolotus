@@ -21,6 +21,7 @@ struct FakeTrack
     bool isSelected = false;
     bool isSoloDefeated = false;
     bool sendsToParent = true; // to the master track, when it is not in a folder
+    int hardwareOutputCount = 0;
 };
 
 struct FakeSend

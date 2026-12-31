@@ -441,8 +441,10 @@ static FakeSend* GetSendOrFail(MediaTrack* handle, int category, int index)
 static int FakeGetTrackNumSends(MediaTrack* handle, int category)
 {
     FakeTrack* track = GetTrackOrFail(handle);
-    if (!track || category > 0) // the fake has no hardware outputs
+    if (!track)
         return 0;
+    if (category > 0)
+        return track->hardwareOutputCount;
     return (int)FindSends(FindProjectOfTrack(track), track, category).size();
 }
 
