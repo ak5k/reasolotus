@@ -811,3 +811,52 @@ TEST_F(ReaSolotusTest, FirstInitNamesTheTracksWithoutAParentSend)
     RunFakeAction(INIT_ACTION);
     EXPECT_EQ(fakeReaper.console.find("no send to Mix"), std::string::npos) << fakeReaper.console;
 }
+
+TEST_F(ReaSolotusTest, InitReplacesTheParentSendOfATrackThatAlsoHasASidechainSendToItsParent)
+{
+    kick->folderDepth = 1;
+    snare->folderDepth = -1;
+    kick->channelCount = 4;
+    FakeSend sidechains[] = {
+        {snare, kick, false, 0,       0, 2, 1.}, // to channels 3 and 4
+        {snare, kick,  true, 0,       0, 0, 1.}, // muted by the user
+        {snare, kick, false, 0,      -1, 0, 1.}, // only MIDI
+        {snare, kick, false, 0, 1 << 10, 0, 1.}, // only the left channel
+        {snare, kick, false, 0,       0, 0, 0.}, // turned down
+    };
+    std::vector<FakeSend>* sends = &fakeReaper.activeProject->sends;
+    for (const FakeSend& sidechain : sidechains)
+        sends->push_back(sidechain);
+
+    initialize();
+    EXPECT_FALSE(snare->sendsToParent);
+    ASSERT_EQ(GetFakeSendMutes(snare, kick), "010000");
+    const FakeSend* added = &(*sends)[0];
+    for (const FakeSend& send : *sends)
+        if (send.source == snare && send.target == kick)
+            added = &send;
+    EXPECT_EQ(added->targetChannels, 0);
+    EXPECT_EQ(GetSourceChannelCount(added), 2);
+}
+
+TEST_F(ReaSolotusTest, SecondInitAddsNoSendForOneThatThePluginMuted)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    kick->sendsToParent = true;
+    RunFakeAction(INIT_ACTION);
+    EXPECT_EQ(GetFakeSendMutes(kick, mix), "1");
+    MuteFakeTrack(kick, false);
+    EXPECT_EQ(GetFakeSendMutes(kick, mix), "0");
+}
+
+TEST_F(ReaSolotusTest, SecondInitReplacesARestoredParentSendWhenTheSendToMixIsMuted)
+{
+    initialize();
+    FindFakeSend(kick, mix)->isMuted = true;
+    kick->sendsToParent = true;
+    RunFakeAction(INIT_ACTION);
+    EXPECT_FALSE(kick->sendsToParent);
+    EXPECT_EQ(GetFakeSendMutes(kick, mix), "10");
+}

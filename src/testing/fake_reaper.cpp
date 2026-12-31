@@ -460,7 +460,7 @@ static int FakeCreateTrackSend(MediaTrack* sourceHandle, MediaTrack* targetHandl
         ADD_FAILURE() << source->name << " can't send to a track of another project.";
         return -1;
     }
-    project->sends.push_back({source, target, false, 0, 0, 0});
+    project->sends.push_back({source, target, false, 0, 0, 0, 1.});
     int position = (int)project->sends.size() - 1;
     std::vector<int> sends = FindSends(project, source, 0);
     int index = (int)(std::find(sends.begin(), sends.end(), position) - sends.begin());
@@ -494,6 +494,8 @@ static double FakeGetTrackSendInfo_Value(MediaTrack* handle, int category, int i
         return send->sourceChannels;
     if (!strcmp(name, "I_DSTCHAN"))
         return send->targetChannels;
+    if (!strcmp(name, "D_VOL"))
+        return send->volume;
     ADD_FAILURE() << "The fake doesn't model the send value " << name;
     return 0.;
 }

@@ -32,6 +32,7 @@ struct FakeSend
     int mode;           // as I_SENDMODE
     int sourceChannels; // as I_SRCCHAN
     int targetChannels; // as I_DSTCHAN
+    double volume;
 };
 
 struct FakeProject
