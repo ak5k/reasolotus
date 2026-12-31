@@ -757,6 +757,27 @@ void SwitchFakeProject(FakeProject* project)
     NotifyTrackListChange();
 }
 
+std::unique_ptr<FakeProject> CloseFakeProject(FakeProject* project)
+{
+    EXPECT_NE(project, fakeReaper.activeProject);
+    std::unique_ptr<FakeProject> closed;
+    std::vector<std::unique_ptr<FakeProject>>& projects = fakeReaper.projects;
+    for (int i = 0; i < (int)projects.size() && !closed; i++)
+    {
+        if (projects[i].get() != project)
+            continue;
+        closed = std::move(projects[i]);
+        projects.erase(projects.begin() + i);
+    }
+    return closed;
+}
+
+void ReopenFakeProject(std::unique_ptr<FakeProject> project)
+{
+    fakeReaper.projects.push_back(std::move(project));
+    SwitchFakeProject(fakeReaper.projects.back().get());
+}
+
 FakeTrack* AddFakeTrack(const char* name, int folderDepth)
 {
     FakeProject* project = fakeReaper.activeProject;
@@ -764,6 +785,16 @@ FakeTrack* AddFakeTrack(const char* name, int folderDepth)
     track->folderDepth = folderDepth;
     NotifyTrackListChange();
     return track;
+}
+
+void DeleteFakeTrack(FakeTrack* track)
+{
+    FakeProject* project = fakeReaper.activeProject;
+    for (int i = (int)project->sends.size() - 1; i >= 0; i--)
+        if (project->sends[i].source == track || project->sends[i].target == track)
+            project->sends.erase(project->sends.begin() + i);
+    project->tracks.erase(project->tracks.begin() + FindTrackIndex(project, track));
+    NotifyTrackListChange();
 }
 
 FakeSend* AddFakeSend(FakeTrack* source, FakeTrack* target)

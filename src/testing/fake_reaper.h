@@ -97,9 +97,12 @@ void* GetFakeFunction(const char* name);
 std::vector<std::string> GetFakeFunctionNames();
 
 // What the user does. The changes are in the active project.
-FakeProject* OpenFakeProject();               // in a new tab, which becomes the active one
-void SwitchFakeProject(FakeProject* project); // to its tab
+FakeProject* OpenFakeProject();                                      // in a new tab, which becomes the active one
+void SwitchFakeProject(FakeProject* project);                        // to its tab
+std::unique_ptr<FakeProject> CloseFakeProject(FakeProject* project); // saves it; another one has to be active
+void ReopenFakeProject(std::unique_ptr<FakeProject> project);        // in a new tab, which becomes the active one
 FakeTrack* AddFakeTrack(const char* name, int folderDepth = 0);
+void DeleteFakeTrack(FakeTrack* track);
 FakeSend* AddFakeSend(FakeTrack* source, FakeTrack* target); // valid until the next change of the sends
 void SoloFakeTrack(FakeTrack* track, bool isSoloed);
 void MuteFakeTrack(FakeTrack* track, bool isMuted);

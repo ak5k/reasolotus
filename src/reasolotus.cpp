@@ -393,6 +393,18 @@ static void UpdateSolo(ReaProject* project)
     }
 }
 
+static bool IsMixMonitored(ReaProject* project)
+{
+    MediaTrack* mixbus = GetMixbus(project);
+    MediaTrack* solobus = GetSolobus(project);
+    int receiveCount = solobus ? GetTrackNumSends(solobus, -1) : 0;
+    for (int i = 0; i < receiveCount; i++)
+        if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(solobus, -1, i, "P_SRCTRACK") == mixbus
+            && GetTrackSendInfo_Value(solobus, -1, i, "B_MUTE") == 0)
+            return true;
+    return false;
+}
+
 static void StoreMutedSends(ReaProject* project)
 {
     std::string& text = state->listText;
@@ -546,19 +558,16 @@ static void RestoreSends(ReaProject* project, MediaTrack* track)
 static void UpdateProject(ReaProject* project)
 {
     MediaTrack* solobus = GetSolobus(project);
-    if (!solobus)
-        return;
-
     PreventUIRefresh(1);
     state->listProject = nullptr;
     int trackCount = CountTracks(project);
     for (int i = 0; i < trackCount; i++)
     {
         MediaTrack* track = GetTrack(project, i);
-        if (GetTrackFlags(track) & TRACK_MUTED)
-            MuteSends(project, track, solobus);
-        else
+        if (!(GetTrackFlags(track) & TRACK_MUTED))
             RestoreSends(project, track);
+        else if (solobus)
+            MuteSends(project, track, solobus);
     }
     UpdateSolo(project);
     PreventUIRefresh(-1);
@@ -667,8 +676,10 @@ public:
 
     void SetSurfaceSolo(MediaTrack* trackid, bool solo) override
     {
-        (void)solo;
-        if (!state || state->isBusy || !state->enabled || trackid != GetMasterTrack(nullptr))
+        if (!state || state->isBusy || trackid != GetMasterTrack(nullptr))
+            return;
+        // A project that was saved while the plugin was on may still monitor a track that isn't soloed anymore.
+        if (!state->enabled && (solo || IsMixMonitored(nullptr)))
             return;
 
         state->isBusy = true;
@@ -680,7 +691,10 @@ public:
 
     void SetSurfaceMute(MediaTrack* trackid, bool mute) override
     {
-        if (!state || state->isBusy || !state->enabled || trackid == GetMasterTrack(nullptr))
+        if (!state || state->isBusy || trackid == GetMasterTrack(nullptr))
+            return;
+        // Unmuting also restores the sends of a project that was saved while the plugin was on.
+        if (!state->enabled && mute)
             return;
 
         state->isBusy = true;

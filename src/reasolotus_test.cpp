@@ -710,3 +710,44 @@ TEST_F(ReaSolotusTest, StartingTurnedOnAddsNoBuses)
     EXPECT_TRUE(vocals->sendsToParent);
     EXPECT_EQ(fakeReaper.console, "");
 }
+
+TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsOfAProjectThatIsOpenedWhileTurnedOff)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    SoloFakeTrack(snare, true);
+    FakeProject* saved = fakeReaper.activeProject;
+    OpenFakeProject();
+    std::unique_ptr<FakeProject> closed = CloseFakeProject(saved);
+    RunFakeAction(TOGGLE_ACTION);
+
+    ReopenFakeProject(std::move(closed));
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+    SoloFakeTrack(snare, false);
+    EXPECT_FALSE(FindFakeSend(mix, solo)->isMuted);
+    EXPECT_TRUE(FindFakeSend(snare, solo)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, SendsToSoloAreLeftToTheUserWhenTurnedOff)
+{
+    initialize();
+    FindFakeSend(kick, solo)->isMuted = false;
+    SoloFakeTrack(snare, true);
+    SoloFakeTrack(snare, false);
+    AddFakeTrack("Bass");
+    EXPECT_FALSE(FindFakeSend(kick, solo)->isMuted);
+    EXPECT_FALSE(FindFakeSend(mix, solo)->isMuted);
+}
+
+TEST_F(ReaSolotusTest, TurningOffRestoresTheSendsWithoutTheSoloBus)
+{
+    initialize();
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, true);
+    DeleteFakeTrack(solo);
+    RunFakeAction(TOGGLE_ACTION);
+    MuteFakeTrack(kick, false);
+    EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
+}
