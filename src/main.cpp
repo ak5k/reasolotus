@@ -1,22 +1,32 @@
 #include "reasolotus.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include <WDL/wdltypes.h>
 
+// The build generates this list of the REAPER API functions that the sources use.
+#include "reaper_api_wants.h"
+#define REAPERAPI_MINIMAL
 #define REAPERAPI_IMPLEMENT
 #include <reaper_plugin_functions.h>
 
-#define REQUIRED_API(name) {(void**)&name, #name, false}
-
-#define OPTIONAL_API(name) {(void**)&name, #name, true}
-
-struct ApiImport
+static bool IsOptional(const char* name)
 {
-    void** pointer;
-    const char* name;
-    bool isOptional;
-};
+    return !strcmp(name, "GetSetTrackSendInfo_String"); // since REAPER 5.975
+}
+
+// Globals, since REAPERAPI_LoadAPI passes only a name to its callback and returns only the number of failures.
+static void* (*getReaperFunction)(const char*) = nullptr;
+static const char* missingFunction = nullptr;
+
+static void* ImportFunction(const char* name)
+{
+    void* function = getReaperFunction(name);
+    if (!function && !missingFunction && !IsOptional(name))
+        missingFunction = name;
+    return function;
+}
 
 static void ReportMissingFunction(const char* name)
 {
@@ -38,51 +48,13 @@ static bool LoadApi(void* (*getFunction)(const char*))
     if (!getFunction)
         return false;
 
-    // reaperapi-funcs.sh reports functions that are missing here.
-    const ApiImport imports[] = {
-        REQUIRED_API(ShowConsoleMsg), // first, so that it can report the others
-        REQUIRED_API(CountTracks),
-        REQUIRED_API(CreateTrackSend),
-        REQUIRED_API(EnumProjects),
-        REQUIRED_API(GetExtState),
-        REQUIRED_API(GetMasterTrack),
-        REQUIRED_API(GetMediaTrackInfo_Value),
-        REQUIRED_API(GetNumTracks),
-        REQUIRED_API(GetParentTrack),
-        REQUIRED_API(GetProjExtState),
-        REQUIRED_API(GetSetMediaTrackInfo_String),
-        OPTIONAL_API(GetSetTrackSendInfo_String), // since REAPER 5.975
-        REQUIRED_API(GetTrack),
-        REQUIRED_API(GetTrackGUID),
-        REQUIRED_API(GetTrackNumSends),
-        REQUIRED_API(GetTrackSendInfo_Value),
-        REQUIRED_API(GetTrackState),
-        REQUIRED_API(InsertTrackAtIndex),
-        REQUIRED_API(PreventUIRefresh),
-        REQUIRED_API(RemoveTrackSend),
-        REQUIRED_API(ReorderSelectedTracks),
-        REQUIRED_API(SetExtState),
-        REQUIRED_API(SetMediaTrackInfo_Value),
-        REQUIRED_API(SetOnlyTrackSelected),
-        REQUIRED_API(SetProjExtState),
-        REQUIRED_API(SetTrackSelected),
-        REQUIRED_API(SetTrackSendInfo_Value),
-        REQUIRED_API(Undo_BeginBlock),
-        REQUIRED_API(Undo_EndBlock),
-        REQUIRED_API(get_config_var),
-        REQUIRED_API(guidToString),
-        REQUIRED_API(plugin_register),
-        REQUIRED_API(stringToGuid),
-    };
-
-    for (const ApiImport& import : imports)
+    getReaperFunction = getFunction;
+    missingFunction = nullptr;
+    REAPERAPI_LoadAPI(ImportFunction);
+    if (missingFunction)
     {
-        *import.pointer = getFunction(import.name);
-        if (!*import.pointer && !import.isOptional)
-        {
-            ReportMissingFunction(import.name);
-            return false;
-        }
+        ReportMissingFunction(missingFunction);
+        return false;
     }
     return true;
 }
