@@ -26,26 +26,40 @@ static std::vector<int> GetLevels(const FakeProject* project)
 static int FindTrackIndex(const FakeProject* project, const FakeTrack* track)
 {
     for (int i = 0; i < (int)project->tracks.size(); i++)
+    {
         if (project->tracks[i].get() == track)
+        {
             return i;
+        }
+    }
     return -1;
 }
 
 static FakeProject* FindProjectOfTrack(const FakeTrack* track)
 {
     for (const std::unique_ptr<FakeProject>& project : fakeReaper.projects)
+    {
         if (track == &project->master || FindTrackIndex(project.get(), track) >= 0)
+        {
             return project.get();
+        }
+    }
     return nullptr;
 }
 
 static FakeProject* GetProject(ReaProject* handle)
 {
     if (!handle)
+    {
         return fakeReaper.activeProject;
+    }
     for (const std::unique_ptr<FakeProject>& project : fakeReaper.projects)
+    {
         if (project.get() == (FakeProject*)handle)
+        {
             return project.get();
+        }
+    }
     ADD_FAILURE() << "The project is not open.";
     return fakeReaper.activeProject;
 }
@@ -55,7 +69,9 @@ static FakeTrack* GetTrackOrFail(MediaTrack* handle)
 {
     FakeTrack* track = (FakeTrack*)handle;
     if (FindProjectOfTrack(track))
+    {
         return track;
+    }
     ADD_FAILURE() << "The track doesn't exist.";
     return nullptr;
 }
@@ -64,21 +80,29 @@ static std::vector<IReaperControlSurface*> GetSurfaces()
 {
     std::vector<IReaperControlSurface*> surfaces;
     for (const FakeRegistration& registration : fakeReaper.registrations)
+    {
         if (registration.type == "csurf_inst")
+        {
             surfaces.push_back((IReaperControlSurface*)registration.pointer);
+        }
+    }
     return surfaces;
 }
 
 static void NotifySolo(FakeTrack* track, bool isSoloed)
 {
     for (IReaperControlSurface* surface : GetSurfaces())
+    {
         surface->SetSurfaceSolo((MediaTrack*)track, isSoloed);
+    }
 }
 
 static void NotifyTrack(FakeTrack* track)
 {
     for (IReaperControlSurface* surface : GetSurfaces())
+    {
         surface->SetSurfaceMute((MediaTrack*)track, track->isMuted);
+    }
     NotifySolo(track, track->solo != 0);
 }
 
@@ -86,16 +110,22 @@ static void NotifyMasterSolo()
 {
     bool isAnySoloed = false;
     for (const std::unique_ptr<FakeTrack>& track : fakeReaper.activeProject->tracks)
+    {
         isAnySoloed = isAnySoloed || track->solo != 0;
+    }
     NotifySolo(&fakeReaper.activeProject->master, isAnySoloed);
 }
 
 static void NotifyAllTracks()
 {
     for (IReaperControlSurface* surface : GetSurfaces())
+    {
         surface->SetSurfaceMute((MediaTrack*)&fakeReaper.activeProject->master, false);
+    }
     for (int i = 0; i < (int)fakeReaper.activeProject->tracks.size(); i++)
+    {
         NotifyTrack(fakeReaper.activeProject->tracks[i].get());
+    }
     NotifyMasterSolo();
 }
 
@@ -103,7 +133,9 @@ static void NotifyTrackListChange()
 {
     fakeReaper.notificationDepth++;
     for (IReaperControlSurface* surface : GetSurfaces())
+    {
         surface->SetTrackListChange();
+    }
     NotifyAllTracks();
     fakeReaper.notificationDepth--;
 }
@@ -116,7 +148,9 @@ static double ToValue(const void* pointer)
 static ReaProject* FakeEnumProjects(int index, char*, int)
 {
     if (index == -1)
+    {
         return (ReaProject*)fakeReaper.activeProject;
+    }
     return index >= 0 && index < (int)fakeReaper.projects.size() ? (ReaProject*)fakeReaper.projects[index].get()
                                                                  : nullptr;
 }
@@ -140,7 +174,9 @@ static MediaTrack* FakeGetTrack(ReaProject* handle, int index)
 {
     FakeProject* project = GetProject(handle);
     if (index < 0 || index >= (int)project->tracks.size())
+    {
         return nullptr;
+    }
     return (MediaTrack*)project->tracks[index].get();
 }
 
@@ -154,7 +190,9 @@ static GUID* FakeGetTrackGUID(MediaTrack* handle)
 {
     static GUID none = {};
     if ((FakeTrack*)handle == fakeReaper.incomingTrack)
+    {
         return nullptr;
+    }
     FakeTrack* track = GetTrackOrFail(handle);
     return track ? &track->guid : &none;
 }
@@ -200,30 +238,46 @@ static void FakestringToGuid(const char* text, GUID* guid)
             &values[10]
         )
         != 11)
+    {
         return;
+    }
     guid->Data1 = values[0];
     guid->Data2 = values[1];
     guid->Data3 = values[2];
     for (int i = 0; i < 8; i++)
+    {
         guid->Data4[i] = values[i + 3];
+    }
 }
 
 static const char* FakeGetTrackState(MediaTrack* handle, int* flags)
 {
     FakeTrack* track = GetTrackOrFail(handle);
     if (!track)
+    {
         return nullptr;
+    }
     *flags = 0;
     if (track->folderDepth > 0)
+    {
         *flags |= 1;
+    }
     if (track->isSelected)
+    {
         *flags |= 2;
+    }
     if (track->isMuted)
+    {
         *flags |= 8;
+    }
     if (track->solo != 0)
+    {
         *flags |= 16;
+    }
     if (track->solo == 2 || track->solo == 6)
+    {
         *flags |= 32;
+    }
     return track->name.c_str();
 }
 
@@ -231,32 +285,58 @@ static double FakeGetMediaTrackInfo_Value(MediaTrack* handle, const char* name)
 {
     FakeTrack* track = GetTrackOrFail(handle);
     if (!track)
+    {
         return 0.;
+    }
     FakeProject* project = FindProjectOfTrack(track);
     if (!strcmp(name, "IP_TRACKNUMBER"))
+    {
         return track == &project->master ? -1 : FindTrackIndex(project, track) + 1;
+    }
     if (!strcmp(name, "P_PARTRACK"))
+    {
         return ToValue(GetFakeParent(track));
+    }
     if (!strcmp(name, "P_PROJECT"))
+    {
         return ToValue(project);
+    }
     if (!strcmp(name, "I_NCHAN"))
+    {
         return track->channelCount;
+    }
     if (!strcmp(name, "I_FOLDERDEPTH"))
+    {
         return track->folderDepth;
+    }
     if (!strcmp(name, "I_SELECTED"))
+    {
         return track->isSelected;
+    }
     if (!strcmp(name, "I_SOLO"))
+    {
         return track->solo;
+    }
     if (!strcmp(name, "B_MUTE"))
+    {
         return track->isMuted;
+    }
     if (!strcmp(name, "B_MAINSEND"))
+    {
         return track->sendsToParent;
+    }
     if (!strcmp(name, "C_MAINSEND_OFFS"))
+    {
         return track->parentSendOffset;
+    }
     if (!strcmp(name, "C_MAINSEND_NCH"))
+    {
         return track->parentSendCount;
+    }
     if (!strcmp(name, "B_SOLO_DEFEAT"))
+    {
         return track->isSoloDefeated;
+    }
     ADD_FAILURE() << "The fake doesn't model the track value " << name;
     return 0.;
 }
@@ -265,7 +345,9 @@ static bool FakeSetMediaTrackInfo_Value(MediaTrack* handle, const char* name, do
 {
     FakeTrack* track = GetTrackOrFail(handle);
     if (!track)
+    {
         return false;
+    }
     if (!strcmp(name, "I_NCHAN"))
     {
         int count = (int)value;
@@ -277,7 +359,9 @@ static bool FakeSetMediaTrackInfo_Value(MediaTrack* handle, const char* name, do
         track->channelCount = count;
     }
     else if (!strcmp(name, "D_VOL"))
+    {
         track->volume = value;
+    }
     else if (!strcmp(name, "I_FOLDERDEPTH"))
     {
         track->folderDepth = (int)value;
@@ -305,7 +389,9 @@ static bool FakeGetSetMediaTrackInfo_String(MediaTrack* handle, const char* name
 {
     FakeTrack* track = GetTrackOrFail(handle);
     if (!track)
+    {
         return false;
+    }
     if (strcmp(name, "P_NAME") != 0 || !isSet)
     {
         ADD_FAILURE() << "The fake can only set the name of a track, not get or set " << name;
@@ -339,13 +425,17 @@ static void FakeSetTrackSelected(MediaTrack* handle, bool isSelected)
 {
     FakeTrack* track = GetTrackOrFail(handle);
     if (track)
+    {
         track->isSelected = isSelected;
+    }
 }
 
 static void FakeSetOnlyTrackSelected(MediaTrack* handle)
 {
     for (const std::unique_ptr<FakeTrack>& track : fakeReaper.activeProject->tracks)
+    {
         track->isSelected = false;
+    }
     fakeReaper.activeProject->master.isSelected = false;
     FakeSetTrackSelected(handle, true);
 }
@@ -366,7 +456,9 @@ static bool FakeReorderSelectedTracks(int beforeIndex, int makePreviousFolder)
     for (int i = 0; i < count; i++)
     {
         if (!project->tracks[i]->isSelected)
+        {
             continue;
+        }
         int root = i;
         moved.push_back(i);
         movedLevels.push_back(0);
@@ -378,10 +470,14 @@ static bool FakeReorderSelectedTracks(int beforeIndex, int makePreviousFolder)
         }
     }
     if (moved.empty())
+    {
         return false;
+    }
 
     while (beforeIndex < count && std::find(moved.begin(), moved.end(), beforeIndex) != moved.end())
+    {
         beforeIndex++;
+    }
     int targetLevel = beforeIndex < count ? levels[beforeIndex] : 0;
 
     std::vector<int> order;
@@ -420,9 +516,14 @@ static std::vector<int> FindSends(const FakeProject* project, const FakeTrack* t
 {
     std::vector<int> found;
     for (int i = 0; i < (int)project->sends.size(); i++)
+    {
         if (track == (category < 0 ? project->sends[i].target : project->sends[i].source))
+        {
             found.push_back(i);
+        }
+    }
     if (category >= 0)
+    {
         std::stable_sort(
             found.begin(),
             found.end(),
@@ -432,6 +533,7 @@ static std::vector<int> FindSends(const FakeProject* project, const FakeTrack* t
                      < FindTrackIndex(project, project->sends[b].target);
             }
         );
+    }
     return found;
 }
 
@@ -439,7 +541,9 @@ static FakeSend* GetSendOrFail(MediaTrack* handle, int category, int index)
 {
     FakeTrack* track = GetTrackOrFail(handle);
     if (!track)
+    {
         return nullptr;
+    }
     FakeProject* project = FindProjectOfTrack(track);
     std::vector<int> sends = FindSends(project, track, category);
     if (category > 0 || index < 0 || index >= (int)sends.size())
@@ -454,9 +558,13 @@ static int FakeGetTrackNumSends(MediaTrack* handle, int category)
 {
     FakeTrack* track = GetTrackOrFail(handle);
     if (!track)
+    {
         return 0;
+    }
     if (category > 0)
+    {
         return track->hardwareOutputCount;
+    }
     return (int)FindSends(FindProjectOfTrack(track), track, category).size();
 }
 
@@ -465,7 +573,9 @@ static int FakeCreateTrackSend(MediaTrack* sourceHandle, MediaTrack* targetHandl
     FakeTrack* source = GetTrackOrFail(sourceHandle);
     FakeTrack* target = GetTrackOrFail(targetHandle);
     if (!source || !target || source == target || source == fakeReaper.trackWithoutNewSends)
+    {
         return -1;
+    }
     FakeProject* project = FindProjectOfTrack(source);
     if (project != FindProjectOfTrack(target))
     {
@@ -487,7 +597,9 @@ static bool FakeRemoveTrackSend(MediaTrack* handle, int category, int index)
 {
     FakeSend* send = GetSendOrFail(handle, category, index);
     if (!send)
+    {
         return false;
+    }
     DeleteFakeSend(send);
     return true;
 }
@@ -496,23 +608,41 @@ static double FakeGetTrackSendInfo_Value(MediaTrack* handle, int category, int i
 {
     FakeSend* send = GetSendOrFail(handle, category, index);
     if (!send)
+    {
         return 0.;
+    }
     if (!strcmp(name, "P_DESTTRACK"))
+    {
         return ToValue(send->target);
+    }
     if (!strcmp(name, "P_SRCTRACK"))
+    {
         return ToValue(send->source);
+    }
     if (!strcmp(name, "B_MUTE"))
+    {
         return send->isMuted;
+    }
     if (!strcmp(name, "I_SENDMODE"))
+    {
         return send->mode;
+    }
     if (!strcmp(name, "I_SRCCHAN"))
+    {
         return send->sourceChannels;
+    }
     if (!strcmp(name, "I_DSTCHAN"))
+    {
         return send->targetChannels;
+    }
     if (!strcmp(name, "D_VOL"))
+    {
         return send->volume;
+    }
     if (!strcmp(name, "I_MIDIFLAGS"))
+    {
         return send->midiFlags;
+    }
     ADD_FAILURE() << "The fake doesn't model the send value " << name;
     return 0.;
 }
@@ -522,7 +652,9 @@ FakeGetSetTrackSendInfo_String(MediaTrack* handle, int category, int index, cons
 {
     FakeSend* send = GetSendOrFail(handle, category, index);
     if (!send)
+    {
         return false;
+    }
     if (strncmp(name, "P_EXT:", 6) != 0 || !name[6])
     {
         ADD_FAILURE() << "The fake doesn't model the send text " << name;
@@ -536,9 +668,13 @@ FakeGetSetTrackSendInfo_String(MediaTrack* handle, int category, int index, cons
     }
     fakeReaper.projectChangeCount++;
     if (text[0])
+    {
         send->texts[name + 6] = text;
+    }
     else
+    {
         send->texts.erase(name + 6);
+    }
     return true;
 }
 
@@ -546,13 +682,19 @@ static bool FakeSetTrackSendInfo_Value(MediaTrack* handle, int category, int ind
 {
     FakeSend* send = GetSendOrFail(handle, category, index);
     if (!send)
+    {
         return false;
+    }
     if (fakeReaper.isActionRunning && fakeReaper.notificationDepth > 0)
+    {
         fakeReaper.nestedSendChanges++;
+    }
     FakeSend changed = *send;
     bool isValid = true;
     if (!strcmp(name, "B_MUTE"))
+    {
         changed.isMuted = value != 0.;
+    }
     else if (!strcmp(name, "I_SENDMODE"))
     {
         changed.mode = (int)value;
@@ -571,11 +713,17 @@ static bool FakeSetTrackSendInfo_Value(MediaTrack* handle, int category, int ind
         isValid = changed.targetChannels >= 0 && (changed.targetChannels & 1023) < 128;
     }
     else if (!strcmp(name, "D_VOL"))
+    {
         changed.volume = value;
+    }
     else if (!strcmp(name, "I_MIDIFLAGS"))
+    {
         changed.midiFlags = (int)value;
+    }
     else
+    {
         isValid = false;
+    }
     if (!isValid)
     {
         ADD_FAILURE() << "The fake can't set the send value " << name << " to " << value;
@@ -600,11 +748,17 @@ static int FakeSetProjExtState(ReaProject* handle, const char* extension, const 
     fakeReaper.projectChangeCount++;
     fakeReaper.stateWriteCount++;
     if (!key || !key[0])
+    {
         state.clear();
+    }
     else if (!value || !value[0])
+    {
         state.erase(key);
+    }
     else
+    {
         state[key] = value;
+    }
     return (int)state.size();
 }
 
@@ -623,9 +777,13 @@ static void FakeSetExtState(const char* extension, const char* key, const char* 
 static void FakeShowConsoleMsg(const char* message)
 {
     if (message[0])
+    {
         fakeReaper.console += message;
+    }
     else
+    {
         fakeReaper.console.clear();
+    }
 }
 
 static void FakePreventUIRefresh(int count)
@@ -671,12 +829,16 @@ static int Fakeplugin_register(const char* type, void* pointer)
     if (!strcmp(type, "custom_action"))
     {
         for (const FakeRegistration& other : registrations)
+        {
             if (other.type == type
                 && !strcmp(
                     ((custom_action_register_t*)other.pointer)->idStr,
                     ((custom_action_register_t*)pointer)->idStr
                 ))
+            {
                 return 0;
+            }
+        }
         commandId = fakeReaper.nextCommandId++;
     }
     registrations.push_back({type, pointer, commandId});
@@ -731,10 +893,16 @@ static const FakeFunction functions[] = {
 void* GetFakeFunction(const char* name)
 {
     if (fakeReaper.missingFunctions.count(name) > 0)
+    {
         return nullptr;
+    }
     for (const FakeFunction& function : functions)
+    {
         if (!strcmp(function.name, name))
+        {
             return function.pointer;
+        }
+    }
     return nullptr;
 }
 
@@ -742,7 +910,9 @@ std::vector<std::string> GetFakeFunctionNames()
 {
     std::vector<std::string> names;
     for (const FakeFunction& function : functions)
+    {
         names.push_back(function.name);
+    }
     return names;
 }
 
@@ -777,8 +947,12 @@ void RestartFakeReaper()
     UnloadFakePlugin();
     std::map<std::string, FakeSetting> saved;
     for (const std::pair<const std::string, FakeSetting>& setting : fakeReaper.settings)
+    {
         if (setting.second.isPersistent)
+        {
             saved.insert(setting);
+        }
+    }
     fakeReaper.settings = saved;
     fakeReaper.soloInPlace = FakeReaper().soloInPlace;
     EXPECT_EQ(LoadFakePlugin(), 1);
@@ -813,7 +987,9 @@ std::unique_ptr<FakeProject> CloseFakeProject(FakeProject* project)
     for (int i = 0; i < (int)projects.size() && !closed; i++)
     {
         if (projects[i].get() != project)
+        {
             continue;
+        }
         closed = std::move(projects[i]);
         projects.erase(projects.begin() + i);
     }
@@ -843,8 +1019,12 @@ FakeTrack* AddFakeTrack(const char* name, int folderDepth)
 static bool HasTrackWithGuid(const FakeProject* project, const GUID* guid)
 {
     for (const std::unique_ptr<FakeTrack>& track : project->tracks)
+    {
         if (!memcmp(&track->guid, guid, sizeof(GUID)))
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -855,7 +1035,9 @@ static FakeTrack* AppendCopy(FakeProject* project, const FakeTrack* track)
     NotifyTrack(copy.get());
     fakeReaper.incomingTrack = nullptr;
     if (HasTrackWithGuid(project, &copy->guid))
+    {
         copy->guid.Data1 = fakeReaper.nextGuid++;
+    }
     project->tracks.push_back(std::move(copy));
     return project->tracks.back().get();
 }
@@ -869,7 +1051,9 @@ FakeTrack* DuplicateFakeTrack(const FakeTrack* track)
     {
         FakeSend send = project->sends[i];
         if (send.source != track && send.target != track)
+        {
             continue;
+        }
         send.source = send.source == track ? copy : send.source;
         send.target = send.target == track ? copy : send.target;
         project->sends.push_back(send);
@@ -884,11 +1068,15 @@ void PasteFakeTracks(const std::vector<FakeTrack*>& tracks)
     std::vector<FakeSend> sends = FindProjectOfTrack(tracks[0])->sends;
     std::map<const FakeTrack*, FakeTrack*> copies;
     for (FakeTrack* track : tracks)
+    {
         copies[track] = AppendCopy(project, track);
+    }
     for (FakeSend& send : sends)
     {
         if (!copies.count(send.source) || !copies.count(send.target))
+        {
             continue;
+        }
         send.source = copies[send.source];
         send.target = copies[send.target];
         project->sends.push_back(send);
@@ -900,8 +1088,12 @@ void DeleteFakeTrack(FakeTrack* track)
 {
     FakeProject* project = fakeReaper.activeProject;
     for (int i = (int)project->sends.size() - 1; i >= 0; i--)
+    {
         if (project->sends[i].source == track || project->sends[i].target == track)
+        {
             project->sends.erase(project->sends.begin() + i);
+        }
+    }
     project->tracks.erase(project->tracks.begin() + FindTrackIndex(project, track));
     NotifyTrackListChange();
 }
@@ -931,9 +1123,13 @@ void MuteFakeTrack(FakeTrack* track, bool isMuted)
 static int FindCommand(const char* idStr)
 {
     for (const FakeRegistration& registration : fakeReaper.registrations)
+    {
         if (registration.type == "custom_action"
             && !strcmp(((custom_action_register_t*)registration.pointer)->idStr, idStr))
+        {
             return registration.commandId;
+        }
+    }
     ADD_FAILURE() << "There is no action " << idStr;
     return 0;
 }
@@ -945,8 +1141,12 @@ void RunFakeAction(const char* idStr, int value)
     bool isHandled = false;
     fakeReaper.isActionRunning = true;
     for (const FakeRegistration& registration : fakeReaper.registrations)
+    {
         if (registration.type == "hookcommand2" && !isHandled)
+        {
             isHandled = ((Hook)registration.pointer)(nullptr, command, value, 0, 0, nullptr);
+        }
+    }
     fakeReaper.isActionRunning = false;
     EXPECT_TRUE(isHandled) << idStr;
     ExpectBalancedCalls();
@@ -959,10 +1159,14 @@ int GetFakeToggleState(const char* idStr)
     for (const FakeRegistration& registration : fakeReaper.registrations)
     {
         if (registration.type != "toggleaction")
+        {
             continue;
+        }
         int state = ((Callback)registration.pointer)(command);
         if (state != -1)
+        {
             return state;
+        }
     }
     return -1;
 }
@@ -970,8 +1174,12 @@ int GetFakeToggleState(const char* idStr)
 FakeTrack* FindFakeTrack(const char* name)
 {
     for (const std::unique_ptr<FakeTrack>& track : fakeReaper.activeProject->tracks)
+    {
         if (track->name == name)
+        {
             return track.get();
+        }
+    }
     return nullptr;
 }
 
@@ -981,16 +1189,24 @@ FakeTrack* GetFakeParent(const FakeTrack* track)
     std::vector<int> levels = GetLevels(project);
     int index = FindTrackIndex(project, track);
     for (int i = index - 1; i >= 0; i--)
+    {
         if (levels[i] < levels[index])
+        {
             return project->tracks[i].get();
+        }
+    }
     return nullptr;
 }
 
 FakeSend* FindFakeSend(const FakeTrack* source, const FakeTrack* target)
 {
     for (FakeSend& send : FindProjectOfTrack(source)->sends)
+    {
         if (send.source == source && send.target == target)
+        {
             return &send;
+        }
+    }
     return nullptr;
 }
 
@@ -998,8 +1214,12 @@ std::string GetFakeSendMutes(const FakeTrack* source, const FakeTrack* target)
 {
     std::string mutes;
     for (const FakeSend& send : FindProjectOfTrack(source)->sends)
+    {
         if (send.source == source && send.target == target)
+        {
             mutes += send.isMuted ? "1" : "0";
+        }
+    }
     return mutes;
 }
 
@@ -1011,10 +1231,14 @@ int CountFakeSends(const FakeTrack* source)
 int GetSourceChannelCount(const FakeSend* send)
 {
     if (send->sourceChannels == -1)
+    {
         return 0;
+    }
     int count = send->sourceChannels >> 10;
     if (count == 0)
+    {
         return 2;
+    }
     return count == 1 ? 1 : count * 2;
 }
 

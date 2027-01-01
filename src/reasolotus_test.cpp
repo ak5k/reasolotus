@@ -550,13 +550,19 @@ TEST_F(ReaSolotusTest, RemembersTheMutedSendsOfManyTracks)
 {
     std::vector<FakeTrack*> tracks;
     for (int i = 0; i < 40; i++)
+    {
         tracks.push_back(AddFakeTrack("Track"));
+    }
     RunFakeAction(TOGGLE_ACTION);
     initialize();
     for (FakeTrack* track : tracks)
+    {
         MuteFakeTrack(track, true);
+    }
     for (FakeTrack* track : tracks)
+    {
         AddFakeSend(track, snare); // that the callbacks after it mute, too
+    }
 
     for (FakeTrack* track : tracks)
     {
@@ -577,11 +583,15 @@ TEST_F(ReaSolotusTest, RemembersTheMutedSendsOfAnotherTab)
     std::vector<FakeTrack*> tracks;
     OpenFakeProject();
     for (int i = 0; i < 40; i++)
+    {
         tracks.push_back(AddFakeTrack("Track"));
+    }
     initialize();
     FakeProject* second = fakeReaper.activeProject;
     for (FakeTrack* track : tracks)
+    {
         MuteFakeTrack(track, true);
+    }
 
     SwitchFakeProject(first);
     UnloadFakePlugin();
@@ -589,10 +599,14 @@ TEST_F(ReaSolotusTest, RemembersTheMutedSendsOfAnotherTab)
     MuteFakeTrack(kick, true);
     EXPECT_TRUE(FindFakeSend(kick, firstMix)->isMuted);
     for (FakeTrack* track : tracks)
+    {
         track->isMuted = false;
+    }
     SwitchFakeProject(second);
     for (FakeTrack* track : tracks)
+    {
         EXPECT_FALSE(FindFakeSend(track, mix)->isMuted);
+    }
 }
 
 TEST_F(ReaSolotusTest, SwitchingTabsKeepsTheMutedSendsOfBoth)
@@ -843,15 +857,21 @@ TEST_F(ReaSolotusTest, InitReplacesTheParentSendOfATrackThatAlsoHasASidechainSen
     };
     std::vector<FakeSend>* sends = &fakeReaper.activeProject->sends;
     for (const FakeSend& sidechain : sidechains)
+    {
         sends->push_back(sidechain);
+    }
 
     initialize();
     EXPECT_FALSE(snare->sendsToParent);
     ASSERT_EQ(GetFakeSendMutes(snare, kick), "010000");
     const FakeSend* added = &(*sends)[0];
     for (const FakeSend& send : *sends)
+    {
         if (send.source == snare && send.target == kick)
+        {
             added = &send;
+        }
+    }
     EXPECT_EQ(added->targetChannels, 0);
     EXPECT_EQ(GetSourceChannelCount(added), 2);
 }
@@ -1149,7 +1169,9 @@ TEST_F(ReaSolotusTest, MarkersDecideWhenTheListDoesNotFitTheSends)
     initialize();
     FakeTrack* reverb = AddFakeTrack("Reverb");
     for (int i = 0; i < 3; i++)
+    {
         AddFakeSend(kick, reverb);
+    }
     project()->sends[project()->sends.size() - 2].isMuted = true; // by the user
     RunFakeAction(TOGGLE_ACTION);
     MuteFakeTrack(kick, true);
@@ -1172,8 +1194,12 @@ TEST_F(ReaSolotusTest, UnmutingRestoresAsManySendsAsVersion030Muted)
     AddFakeSend(kick, reverb);
     AddFakeSend(kick, reverb);
     for (FakeSend& send : project()->sends)
+    {
         if (send.target == reverb)
+        {
             send.isMuted = true;
+        }
+    }
     kick->isMuted = true;
     project()->state["ReaSolotus"]["mutedSends"] = GetFakeGuid(kick) + ":" + GetFakeGuid(reverb) + ",;#";
     RunFakeAction(TOGGLE_ACTION);
@@ -1208,8 +1234,12 @@ TEST_F(ReaSolotusTest, KeepsASendMutedThatTheUserMutedWithAnOlderVersion)
     std::unique_ptr<FakeProject> closed = closeProject();
     kick->isMuted = false;
     for (FakeSend& send : closed->sends)
+    {
         if (send.source == kick && send.target == mix)
+        {
             send.isMuted = false;
+        }
+    }
     closed->state["ReaSolotus"]["mutedSends"] = "#";
 
     ReopenFakeProject(std::move(closed));
@@ -1245,7 +1275,9 @@ TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsOfAnOlderCopyOfTheProject)
     MuteFakeTrack(kick, true);
     std::unique_ptr<FakeProject> closed = closeProject();
     for (FakeSend& send : closed->sends)
+    {
         send.texts.clear(); // so that only the list is the same
+    }
     ReopenFakeProject(std::move(closed));
     AddFakeTrack("Bass");
     MuteFakeTrack(kick, false);
@@ -1302,7 +1334,9 @@ TEST_F(ReaSolotusTest, StoresNothingWhenNoSendChanges)
     // Also opening a project of an older version doesn't change it.
     std::unique_ptr<FakeProject> closed = closeProject();
     for (FakeSend& send : closed->sends)
+    {
         send.texts.clear();
+    }
     fakeReaper.projectChangeCount = 0;
     ReopenFakeProject(std::move(closed));
     EXPECT_EQ(fakeReaper.projectChangeCount, 0);
@@ -1319,7 +1353,9 @@ TEST_F(ReaSolotusTest, RepeatedStatesOfMoreTracksDoNotReadMoreOfTheProject)
     int readCount = fakeReaper.stateReadCount;
 
     for (int i = 0; i < 20; i++)
+    {
         MuteFakeTrack(AddFakeTrack("Tom"), true);
+    }
     fakeReaper.stateReadCount = 0;
     SwitchFakeProject(project());
     EXPECT_EQ(fakeReaper.stateReadCount, readCount);
@@ -1330,7 +1366,9 @@ TEST_F(ReaSolotusTest, TurningOnAndOffStoresTheListOnce)
     AddFakeTrack("Bass");
     initialize();
     for (const char* name : {"Kick", "Snare", "Bass"})
+    {
         MuteFakeTrack(FindFakeTrack(name), true);
+    }
     fakeReaper.stateWriteCount = 0;
     RunFakeAction(TOGGLE_ACTION);
     EXPECT_EQ(fakeReaper.stateWriteCount, 1);

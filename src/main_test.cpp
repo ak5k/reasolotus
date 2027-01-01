@@ -6,8 +6,12 @@ static int CountRegistrations(const char* type)
 {
     int count = 0;
     for (const FakeRegistration& registration : fakeReaper.registrations)
+    {
         if (registration.type == type)
+        {
             count++;
+        }
+    }
     return count;
 }
 
@@ -30,7 +34,9 @@ TEST(PluginEntryTest, UnloadUnregistersEverything)
     ASSERT_FALSE(fakeReaper.registrations.empty());
     UnloadFakePlugin();
     for (const FakeRegistration& registration : fakeReaper.registrations)
+    {
         ADD_FAILURE() << registration.type << " is still registered.";
+    }
 }
 
 TEST(PluginEntryTest, LoadNamesTheFunctionThatReaperLacks)
@@ -38,7 +44,9 @@ TEST(PluginEntryTest, LoadNamesTheFunctionThatReaperLacks)
     for (const std::string& name : GetFakeFunctionNames())
     {
         if (name == "GetSetTrackSendInfo_String") // which older versions lack
+        {
             continue;
+        }
         SCOPED_TRACE(name);
         ResetFakeReaper();
         fakeReaper.missingFunctions.insert(name);
@@ -46,7 +54,9 @@ TEST(PluginEntryTest, LoadNamesTheFunctionThatReaperLacks)
         EXPECT_TRUE(fakeReaper.registrations.empty());
         UnloadFakePlugin();
         if (name == "ShowConsoleMsg") // which reports the others, so nothing can report it
+        {
             continue;
+        }
         EXPECT_NE(fakeReaper.console.find("\"" + name + "\""), std::string::npos) << fakeReaper.console;
     }
 }

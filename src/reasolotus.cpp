@@ -71,11 +71,15 @@ static void SetSoloModeToIgnoreRouting()
     int size = 0;
     int* soloInPlace = (int*)get_config_var("soloip", &size);
     if (soloInPlace && size == sizeof(int))
+    {
         *soloInPlace = 0;
+    }
     else
+    {
         ShowConsoleMsg(
             "ReaSolotus: Could not set the default solo mode. Set it to ignore routing in REAPER's preferences.\n"
         );
+    }
 }
 
 bool HasSend(MediaTrack* src, MediaTrack* dst)
@@ -104,7 +108,9 @@ MediaTrack* FindTrackByStoredGuid(ReaProject* project, const char* extStateKey)
     char storedText[64] = "";
     GetProjExtState(project, EXTNAME, extStateKey, storedText, sizeof(storedText));
     if (!storedText[0])
+    {
         return nullptr;
+    }
 
     GUID storedGuid = {};
     stringToGuid(storedText, &storedGuid);
@@ -113,7 +119,9 @@ MediaTrack* FindTrackByStoredGuid(ReaProject* project, const char* extStateKey)
     {
         MediaTrack* track = GetTrack(project, i);
         if (IsSameGuid(GetTrackGUID(track), &storedGuid))
+        {
             return track;
+        }
     }
 
     return nullptr;
@@ -124,9 +132,13 @@ MediaTrack* FindTrackByStoredGuid(ReaProject* project, const char* extStateKey)
 static void LoadBuses(ReaProject* project)
 {
     if (!project)
+    {
         project = EnumProjects(-1, nullptr, 0);
+    }
     if (state->busProject == project && !state->areBusesStale)
+    {
         return;
+    }
     state->busProject = project;
     state->mixbus = FindTrackByStoredGuid(project, "Mix");
     state->solobus = FindTrackByStoredGuid(project, "Solo");
@@ -170,14 +182,18 @@ static MediaTrack* CreateBus(const char* name, bool sendsToMaster)
 static void SetSendValue(MediaTrack* track, int sendIndex, const char* name, double value)
 {
     if (GetTrackSendInfo_Value(track, 0, sendIndex, name) != value)
+    {
         SetTrackSendInfo_Value(track, 0, sendIndex, name, value);
+    }
 }
 
 // The value of I_SRCCHAN for the first channels of a track. The count is 1 or even.
 static int GetSourceChannels(int count)
 {
     if (count == 1)
+    {
         return 1 << 10;
+    }
     return count == 2 ? 0 : (count / 2) << 10;
 }
 
@@ -192,7 +208,9 @@ void SanitizeSendToBus(MediaTrack* sendTrack, MediaTrack* receiveBus)
     for (int i = 0; i < sendCount; i++)
     {
         if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(sendTrack, 0, i, "P_DESTTRACK") != receiveBus)
+        {
             continue;
+        }
         SetSendValue(sendTrack, i, "I_SRCCHAN", sourceChannels);
         SetSendValue(sendTrack, i, "I_DSTCHAN", 0);
     }
@@ -201,13 +219,17 @@ void SanitizeSendToBus(MediaTrack* sendTrack, MediaTrack* receiveBus)
 void SanitizeAllSendsToBuses(MediaTrack* mixbus, MediaTrack* solobus)
 {
     if (mixbus == nullptr || solobus == nullptr)
+    {
         return;
+    }
 
     for (int i = 0; i < GetNumTracks(); i++)
     {
         MediaTrack* tr = GetTrack(0, i);
         if (tr == nullptr)
+        {
             continue;
+        }
 
         SanitizeSendToBus(tr, mixbus);
         SanitizeSendToBus(tr, solobus);
@@ -217,13 +239,17 @@ void SanitizeAllSendsToBuses(MediaTrack* mixbus, MediaTrack* solobus)
 void SanitizeSoloBusChannels(MediaTrack* mixbus, MediaTrack* solobus)
 {
     if (mixbus == nullptr || solobus == nullptr)
+    {
         return;
+    }
 
     int mixbusChannels = (int)GetMediaTrackInfo_Value(mixbus, "I_NCHAN");
     int solobusChannels = (int)GetMediaTrackInfo_Value(solobus, "I_NCHAN");
 
     if (mixbusChannels > 0 && solobusChannels != mixbusChannels)
+    {
         SetMediaTrackInfo_Value(solobus, "I_NCHAN", mixbusChannels);
+    }
 }
 
 // The channels of a send that does what the parent send of a track does.
@@ -241,9 +267,13 @@ static SendChannels GetParentSendChannels(MediaTrack* track, MediaTrack* parent)
     int available = std::min(trackChannels, (int)GetMediaTrackInfo_Value(parent, "I_NCHAN") - offset);
     count = count == 0 ? available : std::min(count, available);
     if (count > 1 && count % 2 != 0) // which a send can't have
+    {
         count += count < available ? 1 : -1;
+    }
     if (count <= 1)
+    {
         return {GetSourceChannels(1), offset | 1024};
+    }
     return {GetSourceChannels(count), offset};
 }
 
@@ -252,7 +282,9 @@ static int CreateManagedSend(MediaTrack* sendTrack, MediaTrack* receiveTrack, in
 {
     int sendIndex = CreateTrackSend(sendTrack, receiveTrack);
     if (sendIndex < 0)
+    {
         return sendIndex;
+    }
     SetSendValue(sendTrack, sendIndex, "D_VOL", 1);
     SetSendValue(sendTrack, sendIndex, "I_SENDMODE", mode);
     SetSendValue(sendTrack, sendIndex, "I_MIDIFLAGS", 0);
@@ -275,7 +307,9 @@ static void UpdateSolo(ReaProject* project)
     MediaTrack* mixbus = GetMixbus(project);
     MediaTrack* solobus = GetSolobus(project);
     if (!mixbus || !solobus)
+    {
         return;
+    }
 
     SanitizeSoloBusChannels(mixbus, solobus);
 
@@ -293,10 +327,14 @@ static void UpdateSolo(ReaProject* project)
         MediaTrack* source = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(solobus, -1, i, "P_SRCTRACK");
         bool isMonitored = (GetTrackFlags(source) & TRACK_SOLOED) != 0 || (source == mixbus && !isAnySoloed);
         if (isMonitored)
+        {
             SanitizeSendToBus(source, solobus);
+        }
         bool isMuted = GetTrackSendInfo_Value(solobus, -1, i, "B_MUTE") != 0;
         if (isMuted == isMonitored)
+        {
             SetTrackSendInfo_Value(solobus, -1, i, "B_MUTE", !isMonitored);
+        }
     }
 }
 
@@ -306,9 +344,13 @@ static bool IsMixMonitored(ReaProject* project)
     MediaTrack* solobus = GetSolobus(project);
     int receiveCount = solobus ? GetTrackNumSends(solobus, -1) : 0;
     for (int i = 0; i < receiveCount; i++)
+    {
         if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(solobus, -1, i, "P_SRCTRACK") == mixbus
             && GetTrackSendInfo_Value(solobus, -1, i, "B_MUTE") == 0)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -325,7 +367,9 @@ static void StoreMutedSends(ReaProject* project)
         guidToString(&send->source, source);
         guidToString(&send->target, target);
         if (send->index >= 0)
+        {
             snprintf(index, sizeof(index), "%d,", send->index);
+        }
         text.append(source).append(":").append(target).append(",").append(index).append(";");
     }
     text += '#';
@@ -336,7 +380,9 @@ static void StoreMutedSends(ReaProject* project)
 static void LoadMutedSends(ReaProject* project)
 {
     if (state->listProject == project && !state->isListStale)
+    {
         return;
+    }
 
     std::string& text = state->loadedText;
     int size = BUFSIZ;
@@ -350,7 +396,9 @@ static void LoadMutedSends(ReaProject* project)
 
     state->isListStale = false;
     if (state->listProject == project && state->listText == text)
+    {
         return;
+    }
     state->listProject = project;
     state->listText = text;
     state->mutedSends.clear();
@@ -377,15 +425,23 @@ static void LoadMutedSends(ReaProject* project)
             hasSource = isGuid;
         }
         else if (isGuid && hasSource)
+        {
             state->mutedSends.push_back({source, guid, -1, false, false});
+        }
         else if (position[0] >= '0' && position[0] <= '9' && !state->mutedSends.empty())
+        {
             state->mutedSends.back().index = (int)strtol(position, nullptr, 10);
+        }
 
         if (separator == ';')
+        {
             hasSource = false;
+        }
         position += length;
         if (separator && separator != '#')
+        {
             position++;
+        }
     }
 
     // The list ends with "#". Without it, the part that is readable stays.
@@ -402,8 +458,12 @@ static MutedSend GetMutedSend(MediaTrack* track, int sendIndex)
     MediaTrack* target = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, sendIndex, "P_DESTTRACK");
     MutedSend send = {*GetTrackGUID(track), *GetTrackGUID(target), 0, false, false};
     for (int i = 0; i < sendIndex; i++)
+    {
         if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") == target)
+        {
             send.index++;
+        }
+    }
     return send;
 }
 
@@ -411,7 +471,9 @@ static bool GetSendMarker(MediaTrack* track, int sendIndex, GUID* source)
 {
     char text[4096] = "";
     if (!GetSetTrackSendInfo_String || !GetSetTrackSendInfo_String(track, 0, sendIndex, SEND_MARKER, text, false))
+    {
         return false;
+    }
     stringToGuid(text, source);
     return text[0] != 0;
 }
@@ -421,7 +483,9 @@ static bool SetSendMarker(MediaTrack* track, int sendIndex, const GUID* source)
 {
     char text[64] = "";
     if (source)
+    {
         guidToString(source, text);
+    }
     return GetSetTrackSendInfo_String && GetSetTrackSendInfo_String(track, 0, sendIndex, SEND_MARKER, text, true);
 }
 
@@ -437,26 +501,40 @@ static bool IsMutedByPlugin(MediaTrack* track, int sendIndex)
     for (const MutedSend& other : state->mutedSends)
     {
         if (!IsSameGuid(&other.source, &send.source))
+        {
             continue;
+        }
         isTrackInList = true;
         if (!IsSameGuid(&other.target, &send.target))
+        {
             continue;
+        }
         isTargetInList = true;
         if (other.hasMarker) // it stands for a send with a marker
+        {
             continue;
+        }
         if (other.index < 0)
+        {
             unknownIndexCount++;
+        }
         else if (other.index == send.index)
+        {
             isSendInList = true;
+        }
     }
 
     GUID marker = {};
     if (GetSendMarker(track, sendIndex, &marker))
     {
         if (!IsSameGuid(&marker, &send.source)) // a copy of another track
+        {
             return true;
+        }
         if (isTargetInList || state->isListDamaged)
+        {
             return true;
+        }
         // An older version leaves the marker when it unmutes the send. A muted track without any entries comes from
         // another project, or from undo.
         int flags = 0;
@@ -465,18 +543,26 @@ static bool IsMutedByPlugin(MediaTrack* track, int sendIndex)
     }
 
     if (!isSendInList && unknownIndexCount == 0)
+    {
         return false;
+    }
     int mutedIndex = 0;
     int count = GetTrackNumSends(track, 0);
     for (int i = 0; i < count; i++)
     {
         MutedSend other = GetMutedSend(track, i);
         if (!IsSameGuid(&other.target, &send.target))
+        {
             continue;
+        }
         if (GetSendMarker(track, i, &marker)) // an entry without an own marker is for this one
+        {
             return false;
+        }
         if (i < sendIndex && GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0)
+        {
             mutedIndex++;
+        }
     }
     return isSendInList || mutedIndex < unknownIndexCount;
 }
@@ -484,11 +570,15 @@ static bool IsMutedByPlugin(MediaTrack* track, int sendIndex)
 static MutedSend* FindUnmatchedEntry(const MutedSend* send, int index)
 {
     for (MutedSend& entry : state->mutedSends)
+    {
         if (!entry.isMatched
             && entry.index == index
             && IsSameGuid(&entry.source, &send->source)
             && IsSameGuid(&entry.target, &send->target))
+        {
             return &entry;
+        }
+    }
     return nullptr;
 }
 
@@ -505,15 +595,21 @@ static bool SyncMutedSends(ReaProject* project, MediaTrack* track, MediaTrack* s
     for (int i = 0; i < count; i++)
     {
         if (solobus && (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") == solobus)
+        {
             continue;
+        }
         bool isMuted = GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0;
         if (isMuted ? IsMutedByPlugin(track, i) : solobus != nullptr)
+        {
             state->ownSends.push_back(i);
+        }
     }
 
     bool isChanged = false;
     for (MutedSend& entry : state->mutedSends)
+    {
         entry.isMatched = false;
+    }
     int ownCount = (int)state->ownSends.size();
     for (int i = 0, own = 0; i < count; i++)
     {
@@ -522,22 +618,30 @@ static bool SyncMutedSends(ReaProject* project, MediaTrack* track, MediaTrack* s
         if (own == ownCount || state->ownSends[own] != i)
         {
             if (hasMarker)
+            {
                 SetSendMarker(track, i, nullptr); // the user has unmuted the send since then
+            }
             continue;
         }
         own++;
 
         bool isMuted = GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0;
         if (!isMuted)
+        {
             SetTrackSendInfo_Value(track, 0, i, "B_MUTE", 1);
+        }
         // A send that an older version muted gets no marker, so that opening its project changes nothing.
         if (hasMarker ? !IsSameGuid(&marker, &trackGuid) : !isMuted)
+        {
             hasMarker = SetSendMarker(track, i, &trackGuid);
+        }
 
         MutedSend send = GetMutedSend(track, i);
         MutedSend* entry = FindUnmatchedEntry(&send, send.index);
         if (!entry)
+        {
             entry = FindUnmatchedEntry(&send, -1);
+        }
         if (!entry)
         {
             state->mutedSends.push_back(send);
@@ -554,13 +658,21 @@ static bool SyncMutedSends(ReaProject* project, MediaTrack* track, MediaTrack* s
     {
         const MutedSend* entry = &state->mutedSends[i];
         if (entry->isMatched || !IsSameGuid(&entry->source, &trackGuid))
+        {
             continue;
+        }
         bool isObsolete = entry->hasMarker;
         for (const MutedSend& other : state->mutedSends)
+        {
             if (other.isMatched && other.hasMarker && IsSameGuid(&other.target, &entry->target))
+            {
                 isObsolete = true;
+            }
+        }
         if (!isObsolete)
+        {
             continue;
+        }
         state->mutedSends.erase(state->mutedSends.begin() + i);
         isChanged = true;
     }
@@ -574,22 +686,34 @@ static bool RestoreSends(ReaProject* project, MediaTrack* track)
     state->ownSends.clear();
     int count = GetTrackNumSends(track, 0);
     for (int i = 0; i < count; i++)
+    {
         if (GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0 && IsMutedByPlugin(track, i))
+        {
             state->ownSends.push_back(i);
+        }
+    }
     for (int i : state->ownSends)
+    {
         SetTrackSendInfo_Value(track, 0, i, "B_MUTE", 0);
+    }
 
     GUID marker = {};
     for (int i = 0; i < count; i++)
+    {
         if (GetSendMarker(track, i, &marker))
+        {
             SetSendMarker(track, i, nullptr);
+        }
+    }
 
     bool isChanged = false;
     GUID trackGuid = *GetTrackGUID(track);
     for (int i = (int)state->mutedSends.size() - 1; i >= 0; i--)
     {
         if (!IsSameGuid(&state->mutedSends[i].source, &trackGuid))
+        {
             continue;
+        }
         state->mutedSends.erase(state->mutedSends.begin() + i);
         isChanged = true;
     }
@@ -610,10 +734,14 @@ static void UpdateProject(ReaProject* project)
         MediaTrack* track = GetTrack(project, i);
         bool isTrackMuted = (GetTrackFlags(track) & TRACK_MUTED) != 0;
         if (isTrackMuted ? SyncMutedSends(project, track, solobus) : RestoreSends(project, track))
+        {
             isChanged = true;
+        }
     }
     if (isChanged)
+    {
         StoreMutedSends(project);
+    }
     UpdateSolo(project);
     PreventUIRefresh(-1);
 }
@@ -627,20 +755,30 @@ static bool HasMainSend(MediaTrack* track, MediaTrack* target, const SendChannel
     for (int i = 0; i < sendCount; i++)
     {
         if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") != target)
+        {
             continue;
+        }
         if (GetTrackSendInfo_Value(track, 0, i, "D_VOL") <= 0)
+        {
             continue;
+        }
         if (GetTrackSendInfo_Value(track, 0, i, "B_MUTE") != 0 && !IsMutedByPlugin(track, i))
+        {
             continue;
+        }
         if (!channels)
+        {
             return true;
+        }
         // Others can be sidechains, or only send MIDI (-1). The tracks may have got more channels since an earlier
         // Init.
         int source = (int)GetTrackSendInfo_Value(track, 0, i, "I_SRCCHAN");
         bool isFromFirstChannel = source >= 0 && (source & 1023) == 0;
         bool isSameWidth = (source >> 10 == 1) == (channels->source >> 10 == 1);
         if (isFromFirstChannel && isSameWidth && GetTrackSendInfo_Value(track, 0, i, "I_DSTCHAN") == channels->target)
+        {
             return true;
+        }
     }
     return false;
 }
@@ -648,11 +786,17 @@ static bool HasMainSend(MediaTrack* track, MediaTrack* target, const SendChannel
 static bool HasOutputBesidesSolo(MediaTrack* track, MediaTrack* solobus)
 {
     if (GetMediaTrackInfo_Value(track, "B_MAINSEND") > 0 || GetTrackNumSends(track, 1) > 0)
+    {
         return true;
+    }
     int sendCount = GetTrackNumSends(track, 0);
     for (int i = 0; i < sendCount; i++)
+    {
         if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") != solobus)
+        {
             return true;
+        }
+    }
     return false;
 }
 
@@ -677,7 +821,9 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
         MediaTrack* tr = GetTrack(0, i);
 
         if (GetTrackNumSends(tr, 1) > 0)
+        {
             SetMediaTrackInfo_Value(tr, "B_SOLO_DEFEAT", 1);
+        }
 
         bool hasSoloSend = true;
         if (!HasSend(tr, solobus) && tr != solobus)
@@ -686,35 +832,49 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
             int j = CreateManagedSend(tr, solobus, 3, {0, 0});
             hasSoloSend = j >= 0;
             if (hasSoloSend)
+            {
                 SetSendValue(tr, j, "B_MUTE", (tr == mixbus) ? 0 : 1);
+            }
             else
+            {
                 AppendTrack(&failedTracks, i);
+            }
         }
 
         MediaTrack* parent = GetParentTrack(tr);
         if (parent != nullptr)
+        {
             folderFound = true;
+        }
 
         if (tr != mixbus && tr != solobus)
         {
             MediaTrack* target = parent != nullptr && parent != solobus ? parent : mixbus;
             SendChannels channels = {0, 0};
             if (target != mixbus)
+            {
                 channels = GetParentSendChannels(tr, target);
+            }
 
             // A track that sends to Mix from an earlier Init has no parent send anymore.
             bool hasOutput = GetMediaTrackInfo_Value(tr, "B_MAINSEND") > 0 || HasMainSend(tr, mixbus, nullptr);
             // The sends to the old Mix are gone together with it.
             if (isMixReplaced && !HasOutputBesidesSolo(tr, solobus))
+            {
                 hasOutput = true;
+            }
             if (isMixNew && !hasOutput)
+            {
                 AppendTrack(&unroutedTracks, i);
+            }
             if (hasOutput
                 && !HasMainSend(tr, target, target == mixbus ? nullptr : &channels)
                 && CreateManagedSend(tr, target, 0, channels) < 0)
             {
                 if (hasSoloSend) // otherwise it is in the list already
+                {
                     AppendTrack(&failedTracks, i);
+                }
                 keepsFolders = true;
                 continue; // with the output that it has
             }
@@ -723,24 +883,34 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
             {
                 MediaTrack* dst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(tr, 0, j, "P_DESTTRACK");
                 if (dst == mixbus)
+                {
                     RemoveTrackSend(tr, 0, j);
+                }
             }
         }
 
         if (tr != solobus)
+        {
             SetMediaTrackInfo_Value(tr, "B_MAINSEND", 0);
+        }
     }
 
     // Only now, since a folder that is closed too early hides the parent of the tracks in it.
     for (int i = 0; i < trackCount && folderFound && !keepsFolders; i++)
+    {
         if (GetMediaTrackInfo_Value(GetTrack(0, i), "I_FOLDERDEPTH") != 0)
+        {
             SetMediaTrackInfo_Value(GetTrack(0, i), "I_FOLDERDEPTH", 0);
+        }
+    }
 
     SetMediaTrackInfo_Value(mixbus, "B_SOLO_DEFEAT", 1);
     SetMediaTrackInfo_Value(solobus, "B_SOLO_DEFEAT", 1);
 
     if (folderFound)
+    {
         ShowConsoleMsg("ReaSolotus: Folders not supported. Use sends instead. \n");
+    }
     if (!failedTracks.empty())
     {
         ShowConsoleMsg("ReaSolotus: REAPER added no send for these tracks. They keep their old output:\n");
@@ -760,12 +930,18 @@ static void Toggle()
     state->enabled = !state->enabled;
     SetExtState(EXTNAME, "enabled", state->enabled ? "1" : "0", true);
     if (state->enabled)
+    {
         SetSoloModeToIgnoreRouting();
+    }
     for (int i = 0; ReaProject* project = EnumProjects(i, nullptr, 0); i++)
+    {
         UpdateProject(project);
+    }
 
     if (state->enabled && (!GetMixbus(nullptr) || !GetSolobus(nullptr)))
+    {
         ShowConsoleMsg("ReaSolotus: Initialize project \n");
+    }
 }
 
 void Initialize()
@@ -775,10 +951,16 @@ void Initialize()
 
     std::vector<MediaTrack*> selectedTracks; // CreateBus() changes the selection
     for (int i = 0; i < CountTracks(nullptr); i++)
+    {
         if (GetMediaTrackInfo_Value(GetTrack(nullptr, i), "I_SELECTED") > 0)
+        {
             selectedTracks.push_back(GetTrack(nullptr, i));
+        }
+    }
     if (GetMediaTrackInfo_Value(GetMasterTrack(nullptr), "I_SELECTED") > 0)
+    {
         selectedTracks.push_back(GetMasterTrack(nullptr));
+    }
 
     char mixGuid[64] = "";
     GetProjExtState(nullptr, EXTNAME, "Mix", mixGuid, sizeof(mixGuid));
@@ -787,11 +969,17 @@ void Initialize()
     bool isMixNew = !mixbus;
     bool isMixReplaced = isMixNew && mixGuid[0]; // the user deleted the one from an earlier Init
     if (!mixbus)
+    {
         mixbus = CreateBus("Mix", false);
+    }
     if (!solobus)
+    {
         solobus = CreateBus("Solo", true);
+    }
     for (MediaTrack* track : selectedTracks)
+    {
         SetTrackSelected(track, true);
+    }
 
     Organize(mixbus, solobus, isMixNew, isMixReplaced);
     SanitizeSoloBusChannels(mixbus, solobus);
@@ -804,7 +992,9 @@ void Initialize()
 
     ShowConsoleMsg("ReaSolotus: Remember to set output for Mix bus. Master is the solo/control room/phones output.\n");
     if (!state->enabled)
+    {
         ShowConsoleMsg("ReaSolotus: It is off. Run the action \"ReaSolotus\" to turn it on.\n");
+    }
 }
 
 static bool
@@ -816,17 +1006,25 @@ CommandHook(KbdSectionInfo* sec, const int command, const int val, const int val
     (void)hwnd;
 
     if (!state || (command != state->initCommandId && command != state->commandId))
+    {
         return false;
+    }
 
     // REAPER runs the action again with 0 when a MIDI button is released.
     if (val == 0 || state->isBusy)
+    {
         return true;
+    }
 
     state->isBusy = true;
     if (command == state->initCommandId)
+    {
         Initialize();
+    }
     else
+    {
         Toggle();
+    }
     state->isBusy = false;
     return true;
 }
@@ -834,10 +1032,14 @@ CommandHook(KbdSectionInfo* sec, const int command, const int val, const int val
 int ToggleActionCallback(int command_id)
 {
     if (!state)
+    {
         return -1;
+    }
 
     if (command_id == state->commandId)
+    {
         return state->enabled;
+    }
 
     return -1;
 }
@@ -867,21 +1069,29 @@ public:
     void SetTrackListChange() override
     {
         if (!state)
+        {
             return;
+        }
         state->isListStale = true;
         state->areBusesStale = true;
         // REAPER empties a tab before it opens another project in it, which can have the same list.
         if (CountTracks(nullptr) == 0)
+        {
             state->listProject = nullptr;
+        }
     }
 
     void SetSurfaceSolo(MediaTrack* trackid, bool solo) override
     {
         if (!state || state->isBusy || trackid != GetMasterTrack(nullptr))
+        {
             return;
+        }
         // A project that was saved while the plugin was on may still monitor a track that isn't soloed anymore.
         if (!state->enabled && (solo || IsMixMonitored(nullptr)))
+        {
             return;
+        }
 
         state->isBusy = true;
         PreventUIRefresh(1);
@@ -893,17 +1103,23 @@ public:
     void SetSurfaceMute(MediaTrack* trackid, bool mute) override
     {
         if (!state || state->isBusy || trackid == GetMasterTrack(nullptr))
+        {
             return;
+        }
         // REAPER also calls this for a duplicated or pasted track before it is in the project.
         if (!GetTrackGUID(trackid))
+        {
             return;
+        }
         state->isBusy = true;
         PreventUIRefresh(1);
         ReaProject* project = EnumProjects(-1, nullptr, 0);
         // Also while the plugin is off, for a project that was saved while it was on. It mutes nothing then.
         MediaTrack* solobus = state->enabled ? GetSolobus(project) : nullptr;
         if (mute ? SyncMutedSends(project, trackid, solobus) : RestoreSends(project, trackid))
+        {
             StoreMutedSends(project);
+        }
         PreventUIRefresh(-1);
         state->isBusy = false;
     }
@@ -912,15 +1128,21 @@ public:
 static void RemoveActions()
 {
     if (state->commandId > 0)
+    {
         plugin_register("-custom_action", &action_registration);
+    }
     if (state->initCommandId > 0)
+    {
         plugin_register("-custom_action", &action_init_registration);
+    }
 }
 
 void Register()
 {
     if (!state)
+    {
         state = new ReaSolotusState();
+    }
 
     state->commandId = plugin_register("custom_action", &action_registration);
     state->initCommandId = plugin_register("custom_action", &action_init_registration);
@@ -935,7 +1157,9 @@ void Register()
 
     state->enabled = !strcmp(GetExtState(EXTNAME, "enabled"), "1");
     if (state->enabled)
+    {
         SetSoloModeToIgnoreRouting();
+    }
 
     plugin_register("hookcommand2", (void*)&CommandHook);
     plugin_register("toggleaction", (void*)&ToggleActionCallback);
@@ -947,7 +1171,9 @@ void Register()
 void Unregister()
 {
     if (!state)
+    {
         return;
+    }
 
     plugin_register("-csurf_inst", state->csurf);
     plugin_register("-toggleaction", (void*)&ToggleActionCallback);

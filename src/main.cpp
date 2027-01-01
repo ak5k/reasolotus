@@ -24,7 +24,9 @@ static void* ImportFunction(const char* name)
 {
     void* function = getReaperFunction(name);
     if (!function && !missingFunction && !IsOptional(name))
+    {
         missingFunction = name;
+    }
     return function;
 }
 
@@ -38,15 +40,21 @@ static void ReportMissingFunction(const char* name)
         name
     );
     if (ShowConsoleMsg)
+    {
         ShowConsoleMsg(message);
+    }
     else
+    {
         fputs(message, stderr);
+    }
 }
 
 static bool LoadApi(void* (*getFunction)(const char*))
 {
     if (!getFunction)
+    {
         return false;
+    }
 
     getReaperFunction = getFunction;
     missingFunction = nullptr;
@@ -61,17 +69,19 @@ static bool LoadApi(void* (*getFunction)(const char*))
 
 extern "C"
 {
-    REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(REAPER_PLUGIN_HINSTANCE, reaper_plugin_info_t* rec)
+REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(REAPER_PLUGIN_HINSTANCE, reaper_plugin_info_t* rec)
+{
+    if (!rec)
     {
-        if (!rec)
-        {
-            reasolotus::Unregister();
-            return 0;
-        }
-
-        // Stays loaded but idle when it can't start: REAPER 7.86 crashes on quit after an entry point returned 0.
-        if (rec->caller_version == REAPER_PLUGIN_VERSION && LoadApi(rec->GetFunc))
-            reasolotus::Register();
-        return 1;
+        reasolotus::Unregister();
+        return 0;
     }
+
+    // Stays loaded but idle when it can't start: REAPER 7.86 crashes on quit after an entry point returned 0.
+    if (rec->caller_version == REAPER_PLUGIN_VERSION && LoadApi(rec->GetFunc))
+    {
+        reasolotus::Register();
+    }
+    return 1;
+}
 }
