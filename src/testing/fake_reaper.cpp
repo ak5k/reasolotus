@@ -80,7 +80,7 @@ static FakeTrack* GetTrackOrFail(MediaTrack* handle)
 static std::vector<IReaperControlSurface*> GetSurfaces()
 {
     std::vector<IReaperControlSurface*> surfaces;
-    for (const FakeRegistration& registration : fakeReaper.registrations)
+    for (const FakeRegistration& registration : fakeHost.registrations)
     {
         if (registration.type == "csurf_inst")
         {
@@ -777,18 +777,6 @@ static void FakeSetExtState(const char* extension, const char* key, const char* 
     fakeReaper.settings[std::string(extension) + "/" + key] = {value, isPersistent};
 }
 
-static void FakeShowConsoleMsg(const char* message)
-{
-    if (message[0])
-    {
-        fakeReaper.console += message;
-    }
-    else
-    {
-        fakeReaper.console.clear();
-    }
-}
-
 static void FakePreventUIRefresh(int count)
 {
     fakeReaper.refreshPreventionCount += count;
@@ -811,53 +799,7 @@ static void* Fakeget_config_var(const char* name, int* size)
     return isFound ? &fakeReaper.soloInPlace : nullptr;
 }
 
-static int Fakeplugin_register(const char* type, void* pointer)
-{
-    std::vector<FakeRegistration>& registrations = fakeReaper.registrations;
-    if (type[0] == '-')
-    {
-        for (int i = 0; i < (int)registrations.size(); i++)
-        {
-            if (registrations[i].type == type + 1 && registrations[i].pointer == pointer)
-            {
-                registrations.erase(registrations.begin() + i);
-                return 1;
-            }
-        }
-        ADD_FAILURE() << "There is nothing registered for " << type;
-        return 0;
-    }
-
-    int commandId = 0;
-    if (!strcmp(type, "custom_action"))
-    {
-        for (const FakeRegistration& other : registrations)
-        {
-            if (other.type == type
-                && !strcmp(
-                    ((custom_action_register_t*)other.pointer)->idStr,
-                    ((custom_action_register_t*)pointer)->idStr
-                ))
-            {
-                return 0;
-            }
-        }
-        commandId = fakeReaper.nextCommandId++;
-    }
-    registrations.push_back({type, pointer, commandId});
-    return commandId ? commandId : 1;
-}
-
-struct FakeFunction
-{
-    const char* name;
-    void* pointer;
-};
-
-// The conversion checks the signature against the SDK.
-#define FAKE(name) {#name, (void*)static_cast<decltype(name)>(Fake##name)}
-
-static const FakeFunction FUNCTIONS[] = {
+static const std::vector<FakeFunction> FUNCTIONS = {
     FAKE(CountTracks),
     FAKE(CreateTrackSend),
     FAKE(EnumProjects),
@@ -884,44 +826,17 @@ static const FakeFunction FUNCTIONS[] = {
     FAKE(SetProjExtState),
     FAKE(SetTrackSelected),
     FAKE(SetTrackSendInfo_Value),
-    FAKE(ShowConsoleMsg),
     FAKE(Undo_BeginBlock),
     FAKE(Undo_EndBlock),
     FAKE(get_config_var),
     FAKE(guidToString),
-    FAKE(plugin_register),
     FAKE(stringToGuid),
 };
-
-void* GetFakeFunction(const char* name)
-{
-    if (fakeReaper.missingFunctions.count(name) > 0)
-    {
-        return nullptr;
-    }
-    for (const FakeFunction& function : FUNCTIONS)
-    {
-        if (!strcmp(function.name, name))
-        {
-            return function.pointer;
-        }
-    }
-    return nullptr;
-}
-
-std::vector<std::string> GetFakeFunctionNames()
-{
-    std::vector<std::string> names;
-    for (const FakeFunction& function : FUNCTIONS)
-    {
-        names.push_back(function.name);
-    }
-    return names;
-}
 
 void ResetFakeReaper()
 {
     fakeReaper = FakeReaper();
+    ResetFakeHost(FUNCTIONS);
     OpenFakeProject();
 }
 
@@ -932,17 +847,11 @@ static void ExpectBalancedCalls()
     EXPECT_EQ(fakeReaper.undoBlockDepth, 0);
 }
 
-int LoadFakePlugin()
+int StartFakePlugin()
 {
-    reaper_plugin_info_t info = {REAPER_PLUGIN_VERSION, nullptr, Fakeplugin_register, GetFakeFunction};
-    int result = REAPER_PLUGIN_ENTRYPOINT(nullptr, &info);
+    int result = LoadFakePlugin();
     NotifyTrackListChange();
     return result;
-}
-
-void UnloadFakePlugin()
-{
-    REAPER_PLUGIN_ENTRYPOINT(nullptr, nullptr);
 }
 
 void RestartFakeReaper()
@@ -958,7 +867,7 @@ void RestartFakeReaper()
     }
     fakeReaper.settings = saved;
     fakeReaper.soloInPlace = FakeReaper().soloInPlace;
-    EXPECT_EQ(LoadFakePlugin(), 1);
+    EXPECT_EQ(StartFakePlugin(), 1);
 }
 
 void DeleteFakeSend(FakeSend* send)
@@ -1123,43 +1032,21 @@ void MuteFakeTrack(FakeTrack* track, bool isMuted)
     ExpectBalancedCalls();
 }
 
-static int FindCommand(const char* idStr)
-{
-    for (const FakeRegistration& registration : fakeReaper.registrations)
-    {
-        if (registration.type == "custom_action"
-            && !strcmp(((custom_action_register_t*)registration.pointer)->idStr, idStr))
-        {
-            return registration.commandId;
-        }
-    }
-    ADD_FAILURE() << "There is no action " << idStr;
-    return 0;
-}
-
 void RunFakeAction(const char* idStr, int value)
 {
-    typedef bool (*Hook)(KbdSectionInfo*, int, int, int, int, HWND);
-    int command = FindCommand(idStr);
-    bool isHandled = false;
+    int command = FindFakeAction(idStr);
+    ASSERT_NE(command, 0) << "There is no action " << idStr;
     fakeReaper.isActionRunning = true;
-    for (const FakeRegistration& registration : fakeReaper.registrations)
-    {
-        if (registration.type == "hookcommand2" && !isHandled)
-        {
-            isHandled = ((Hook)registration.pointer)(nullptr, command, value, 0, 0, nullptr);
-        }
-    }
+    EXPECT_TRUE(RunFakeAction(command, value)) << idStr;
     fakeReaper.isActionRunning = false;
-    EXPECT_TRUE(isHandled) << idStr;
     ExpectBalancedCalls();
 }
 
 int GetFakeToggleState(const char* idStr)
 {
     typedef int (*Callback)(int);
-    int command = FindCommand(idStr);
-    for (const FakeRegistration& registration : fakeReaper.registrations)
+    int command = FindFakeAction(idStr);
+    for (const FakeRegistration& registration : fakeHost.registrations)
     {
         if (registration.type != "toggleaction")
         {

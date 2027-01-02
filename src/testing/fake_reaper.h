@@ -1,12 +1,9 @@
 #pragma once
 
-#include <WDL/wdltypes.h>
-//
-#include <reaper_plugin.h>
+#include <testing/fake_plugin_host.h>
 
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -54,13 +51,6 @@ struct FakeSetting
     bool isPersistent; // or lost when REAPER quits
 };
 
-struct FakeRegistration
-{
-    std::string type;
-    void* pointer;
-    int commandId; // of an action, otherwise 0
-};
-
 // Models what the comments of the REAPER SDK say, and what REAPER 7.86 does:
 // - A new send is unmuted, and gets its volume, mode, and channels from the preferences, as a new track does. The sends
 // of a track are in the order of their target tracks.
@@ -85,8 +75,7 @@ struct FakeReaper
 {
     std::vector<std::unique_ptr<FakeProject>> projects;
     FakeProject* activeProject = nullptr;
-    const FakeTrack* incomingTrack = nullptr; // that is not in the project yet
-    std::string console;
+    const FakeTrack* incomingTrack = nullptr;    // that is not in the project yet
     std::map<std::string, FakeSetting> settings; // of SetExtState(), by "extension/key"
     int soloInPlace = 1;                         // the default solo mode, 0 ignores routing
     bool hasSoloInPlace = true;                  // whether REAPER knows that setting
@@ -96,10 +85,7 @@ struct FakeReaper
     FakeSend newSend = {nullptr, nullptr, false, 0, 0, 0, 1., 0, {}};
 
     const FakeTrack* trackWithoutNewSends = nullptr; // CreateTrackSend() fails for it
-    std::set<std::string> missingFunctions;          // that this version of REAPER doesn't have
-    std::vector<FakeRegistration> registrations;
 
-    int nextCommandId = 50000;
     int nextGuid = 1;
     int projectChangeCount = 0; // that the plugin made with the functions that store its own state in the project
     int stateReadCount = 0;     // of GetProjExtState()
@@ -116,14 +102,8 @@ extern FakeReaper fakeReaper;
 // Starts with one empty project.
 void ResetFakeReaper();
 
-extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(REAPER_PLUGIN_HINSTANCE, reaper_plugin_info_t* rec);
-
-// Call the entry point as REAPER does.
-int LoadFakePlugin();
-void UnloadFakePlugin();
+int StartFakePlugin();    // loads it, and then reports the tracks, as REAPER does
 void RestartFakeReaper(); // with the same projects
-void* GetFakeFunction(const char* name);
-std::vector<std::string> GetFakeFunctionNames();
 
 // What the user does. The changes are in the active project.
 FakeProject* OpenFakeProject();                                      // in a new tab, which becomes the active one

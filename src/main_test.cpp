@@ -2,38 +2,25 @@
 
 #include <gtest/gtest.h>
 
-static int CountRegistrations(const char* type)
-{
-    int count = 0;
-    for (const FakeRegistration& registration : fakeReaper.registrations)
-    {
-        if (registration.type == type)
-        {
-            count++;
-        }
-    }
-    return count;
-}
-
 TEST(PluginEntryTest, LoadRegistersTheActionsAndTheSurface)
 {
     ResetFakeReaper();
-    EXPECT_EQ(LoadFakePlugin(), 1);
-    EXPECT_EQ(CountRegistrations("custom_action"), 2);
-    EXPECT_EQ(CountRegistrations("hookcommand2"), 1);
-    EXPECT_EQ(CountRegistrations("toggleaction"), 1);
-    EXPECT_EQ(CountRegistrations("csurf_inst"), 1);
-    EXPECT_EQ(fakeReaper.console, "");
+    EXPECT_EQ(StartFakePlugin(), 1);
+    EXPECT_EQ(CountFakeRegistrations("custom_action"), 2);
+    EXPECT_EQ(CountFakeRegistrations("hookcommand2"), 1);
+    EXPECT_EQ(CountFakeRegistrations("toggleaction"), 1);
+    EXPECT_EQ(CountFakeRegistrations("csurf_inst"), 1);
+    EXPECT_EQ(fakeHost.console, "");
     UnloadFakePlugin();
 }
 
 TEST(PluginEntryTest, UnloadUnregistersEverything)
 {
     ResetFakeReaper();
-    ASSERT_EQ(LoadFakePlugin(), 1);
-    ASSERT_FALSE(fakeReaper.registrations.empty());
+    ASSERT_EQ(StartFakePlugin(), 1);
+    ASSERT_FALSE(fakeHost.registrations.empty());
     UnloadFakePlugin();
-    for (const FakeRegistration& registration : fakeReaper.registrations)
+    for (const FakeRegistration& registration : fakeHost.registrations)
     {
         ADD_FAILURE() << registration.type << " is still registered.";
     }
@@ -49,15 +36,15 @@ TEST(PluginEntryTest, LoadNamesTheFunctionThatReaperLacks)
         }
         SCOPED_TRACE(name);
         ResetFakeReaper();
-        fakeReaper.missingFunctions.insert(name);
-        EXPECT_EQ(LoadFakePlugin(), 1); // idle
-        EXPECT_TRUE(fakeReaper.registrations.empty());
+        fakeHost.missingFunctions.insert(name);
+        EXPECT_EQ(StartFakePlugin(), 1); // idle
+        EXPECT_TRUE(fakeHost.registrations.empty());
         UnloadFakePlugin();
         if (name == "ShowConsoleMsg") // which reports the others, so nothing can report it
         {
             continue;
         }
-        EXPECT_NE(fakeReaper.console.find("\"" + name + "\""), std::string::npos) << fakeReaper.console;
+        EXPECT_NE(fakeHost.console.find("\"" + name + "\""), std::string::npos) << fakeHost.console;
     }
 }
 
@@ -65,7 +52,7 @@ TEST(PluginEntryTest, LoadsWithoutAFunctionThatThePluginDoesNotUse)
 {
     ResetFakeReaper();
     ASSERT_FALSE(GetFakeFunction("TrackFX_GetCount"));
-    EXPECT_EQ(LoadFakePlugin(), 1);
+    EXPECT_EQ(StartFakePlugin(), 1);
     UnloadFakePlugin();
 }
 
@@ -74,7 +61,7 @@ TEST(PluginEntryTest, StaysIdleInAnIncompatibleHost)
     ResetFakeReaper();
     reaper_plugin_info_t info = {REAPER_PLUGIN_VERSION + 1, nullptr, nullptr, GetFakeFunction};
     EXPECT_EQ(REAPER_PLUGIN_ENTRYPOINT(nullptr, &info), 1);
-    EXPECT_TRUE(fakeReaper.registrations.empty());
+    EXPECT_TRUE(fakeHost.registrations.empty());
 }
 
 TEST(PluginEntryTest, SecondCopyOfThePluginStaysIdle)
@@ -83,12 +70,11 @@ TEST(PluginEntryTest, SecondCopyOfThePluginStaysIdle)
     {
         SCOPED_TRACE(taken);
         ResetFakeReaper();
-        custom_action_register_t other = {0, taken, "ReaSolotus", nullptr};
-        fakeReaper.registrations.push_back({"custom_action", &other, 1});
-        EXPECT_EQ(LoadFakePlugin(), 1); // REAPER would crash when it quits after a 0
-        EXPECT_EQ(fakeReaper.registrations.size(), 1u);
-        EXPECT_NE(fakeReaper.console.find("already loaded"), std::string::npos) << fakeReaper.console;
+        fakeHost.registrations.push_back({"custom_action", nullptr, taken, "ReaSolotus", 1});
+        EXPECT_EQ(StartFakePlugin(), 1); // REAPER would crash when it quits after a 0
+        EXPECT_EQ(fakeHost.registrations.size(), 1u);
+        EXPECT_NE(fakeHost.console.find("already loaded"), std::string::npos) << fakeHost.console;
         UnloadFakePlugin();
-        EXPECT_EQ(fakeReaper.registrations.size(), 1u);
+        EXPECT_EQ(fakeHost.registrations.size(), 1u);
     }
 }

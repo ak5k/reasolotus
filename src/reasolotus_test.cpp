@@ -13,7 +13,7 @@ protected:
         ResetFakeReaper();
         kick = AddFakeTrack("Kick");
         snare = AddFakeTrack("Snare");
-        ASSERT_EQ(LoadFakePlugin(), 1);
+        ASSERT_EQ(StartFakePlugin(), 1);
     }
 
     void TearDown() override
@@ -103,7 +103,7 @@ TEST_F(ReaSolotusTest, InitMonitorsMixThroughSolo)
 TEST_F(ReaSolotusTest, InitTellsToSetTheOutputOfMix)
 {
     initialize();
-    EXPECT_NE(fakeReaper.console.find("Remember to set output for Mix bus"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeHost.console.find("Remember to set output for Mix bus"), std::string::npos) << fakeHost.console;
 }
 
 TEST_F(ReaSolotusTest, InitSetsTheSoloModeToIgnoreRouting)
@@ -169,7 +169,7 @@ TEST_F(ReaSolotusTest, InitReplacesAFolderWithSends)
     EXPECT_EQ(GetSourceChannelCount(FindFakeSend(hat, drums)), 2);
     EXPECT_TRUE(FindFakeSend(drums, mix));
     EXPECT_TRUE(FindFakeSend(bass, mix));
-    EXPECT_NE(fakeReaper.console.find("Folders not supported"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeHost.console.find("Folders not supported"), std::string::npos) << fakeHost.console;
 }
 
 TEST_F(ReaSolotusTest, EachProjectHasItsOwnBuses)
@@ -207,9 +207,9 @@ TEST_F(ReaSolotusTest, ReleasedMidiButtonDoesNotRunTheActionsAgain)
     EXPECT_EQ(GetFakeToggleState(TOGGLE_ACTION), 1);
 
     RunFakeAction(INIT_ACTION, 127);
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     RunFakeAction(INIT_ACTION, 0);
-    EXPECT_EQ(fakeReaper.console, "");
+    EXPECT_EQ(fakeHost.console, "");
 }
 
 TEST_F(ReaSolotusTest, SoloedTracksAreMonitoredInsteadOfMix)
@@ -273,14 +273,14 @@ TEST_F(ReaSolotusTest, SoloAndMuteChangeNothingWhenTurnedOff)
 TEST_F(ReaSolotusTest, TurningOnAsksForInitInANewProject)
 {
     RunFakeAction(TOGGLE_ACTION);
-    EXPECT_EQ(fakeReaper.console, "ReaSolotus: Initialize project \n");
+    EXPECT_EQ(fakeHost.console, "ReaSolotus: Initialize project \n");
 
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     SoloFakeTrack(kick, true);
     MuteFakeTrack(kick, true);
-    EXPECT_EQ(fakeReaper.console, "");
+    EXPECT_EQ(fakeHost.console, "");
     RunFakeAction(TOGGLE_ACTION);
-    EXPECT_EQ(fakeReaper.console, "");
+    EXPECT_EQ(fakeHost.console, "");
 }
 
 TEST_F(ReaSolotusTest, MutedTracksMuteTheirSendsExceptToSolo)
@@ -323,7 +323,7 @@ TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsAfterARestart)
     MuteFakeTrack(kick, true);
     UnloadFakePlugin();
 
-    ASSERT_EQ(LoadFakePlugin(), 1);
+    ASSERT_EQ(StartFakePlugin(), 1);
     MuteFakeTrack(kick, false);
     EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
 }
@@ -489,18 +489,18 @@ TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsFromADamagedList)
     std::string complete = GetFakeGuid(kick) + ":" + GetFakeGuid(mix) + "," + GetFakeGuid(reverb) + ",;";
     *list = complete.substr(0, complete.size() - 10); // without the "#" at its end
 
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     RunFakeAction(TOGGLE_ACTION);
-    EXPECT_NE(fakeReaper.console.find("damaged"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeHost.console.find("damaged"), std::string::npos) << fakeHost.console;
     MuteFakeTrack(kick, false);
     EXPECT_FALSE(FindFakeSend(kick, mix)->isMuted);
     EXPECT_TRUE(FindFakeSend(kick, reverb)->isMuted);
 
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     RunFakeAction(TOGGLE_ACTION);
     RunFakeAction(TOGGLE_ACTION);
     RunFakeAction(INIT_ACTION);
-    EXPECT_EQ(fakeReaper.console.find("damaged"), std::string::npos) << fakeReaper.console;
+    EXPECT_EQ(fakeHost.console.find("damaged"), std::string::npos) << fakeHost.console;
 }
 
 TEST_F(ReaSolotusTest, StoresMutedSendsSoThatVersion030CanReadThem)
@@ -597,7 +597,7 @@ TEST_F(ReaSolotusTest, RemembersTheMutedSendsOfAnotherTab)
 
     SwitchFakeProject(first);
     UnloadFakePlugin();
-    ASSERT_EQ(LoadFakePlugin(), 1);
+    ASSERT_EQ(StartFakePlugin(), 1);
     MuteFakeTrack(kick, true);
     EXPECT_TRUE(FindFakeSend(kick, firstMix)->isMuted);
     for (FakeTrack* track : tracks)
@@ -732,7 +732,7 @@ TEST_F(ReaSolotusTest, StaysOnOrOffAfterARestart)
 TEST_F(ReaSolotusTest, StartingTurnedOnAddsNoBuses)
 {
     RunFakeAction(TOGGLE_ACTION);
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     RestartFakeReaper();
     OpenFakeProject();
     FakeTrack* vocals = AddFakeTrack("Vocals");
@@ -741,7 +741,7 @@ TEST_F(ReaSolotusTest, StartingTurnedOnAddsNoBuses)
     EXPECT_EQ(fakeReaper.activeProject->tracks.size(), 1u);
     EXPECT_EQ(CountFakeSends(vocals), 0);
     EXPECT_TRUE(vocals->sendsToParent);
-    EXPECT_EQ(fakeReaper.console, "");
+    EXPECT_EQ(fakeHost.console, "");
 }
 
 TEST_F(ReaSolotusTest, UnmutingRestoresTheSendsOfAProjectThatIsOpenedWhileTurnedOff)
@@ -809,7 +809,7 @@ TEST_F(ReaSolotusTest, InitRoutesTheTracksToANewMixAfterMixWasDeleted)
     AddFakeSend(snare, reverb);
     RunFakeAction(INIT_ACTION);
     DeleteFakeTrack(mix);
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
 
     initialize();
     for (FakeTrack* track : {kick, reverb})
@@ -824,10 +824,10 @@ TEST_F(ReaSolotusTest, InitRoutesTheTracksToANewMixAfterMixWasDeleted)
     // These have another output, so only the user knows whether they belong in Mix.
     EXPECT_FALSE(FindFakeSend(snare, mix));
     EXPECT_FALSE(FindFakeSend(click, mix));
-    EXPECT_NE(fakeReaper.console.find("no send to Mix"), std::string::npos) << fakeReaper.console;
-    EXPECT_NE(fakeReaper.console.find("4 Snare\n"), std::string::npos) << fakeReaper.console;
-    EXPECT_NE(fakeReaper.console.find("6 Click\n"), std::string::npos) << fakeReaper.console;
-    EXPECT_EQ(fakeReaper.console.find("Kick"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeHost.console.find("no send to Mix"), std::string::npos) << fakeHost.console;
+    EXPECT_NE(fakeHost.console.find("4 Snare\n"), std::string::npos) << fakeHost.console;
+    EXPECT_NE(fakeHost.console.find("6 Click\n"), std::string::npos) << fakeHost.console;
+    EXPECT_EQ(fakeHost.console.find("Kick"), std::string::npos) << fakeHost.console;
 }
 
 TEST_F(ReaSolotusTest, FirstInitNamesTheTracksWithoutAParentSend)
@@ -836,13 +836,13 @@ TEST_F(ReaSolotusTest, FirstInitNamesTheTracksWithoutAParentSend)
     initialize();
     // It was silent before, too, so it stays that way.
     EXPECT_FALSE(FindFakeSend(kick, mix));
-    EXPECT_NE(fakeReaper.console.find("no send to Mix"), std::string::npos) << fakeReaper.console;
-    EXPECT_NE(fakeReaper.console.find("3 Kick\n"), std::string::npos) << fakeReaper.console;
-    EXPECT_EQ(fakeReaper.console.find("Snare"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeHost.console.find("no send to Mix"), std::string::npos) << fakeHost.console;
+    EXPECT_NE(fakeHost.console.find("3 Kick\n"), std::string::npos) << fakeHost.console;
+    EXPECT_EQ(fakeHost.console.find("Snare"), std::string::npos) << fakeHost.console;
 
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     RunFakeAction(INIT_ACTION);
-    EXPECT_EQ(fakeReaper.console.find("no send to Mix"), std::string::npos) << fakeReaper.console;
+    EXPECT_EQ(fakeHost.console.find("no send to Mix"), std::string::npos) << fakeHost.console;
 }
 
 TEST_F(ReaSolotusTest, InitReplacesTheParentSendOfATrackThatAlsoHasASidechainSendToItsParent)
@@ -980,19 +980,19 @@ TEST_F(ReaSolotusTest, InitKeepsTheOutputOfATrackThatReaperAddsNoSendsTo)
     initialize();
     EXPECT_TRUE(tom->sendsToParent);
     EXPECT_EQ(GetFakeParent(tom), drums);
-    EXPECT_NE(fakeReaper.console.find(":\n6 Tom\nReaSolotus"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeHost.console.find(":\n6 Tom\nReaSolotus"), std::string::npos) << fakeHost.console;
     EXPECT_FALSE(hat->sendsToParent);
     EXPECT_TRUE(FindFakeSend(hat, drums));
     EXPECT_TRUE(FindFakeSend(drums, mix));
 
     fakeReaper.trackWithoutNewSends = nullptr;
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     RunFakeAction(INIT_ACTION);
     EXPECT_FALSE(tom->sendsToParent);
     EXPECT_FALSE(GetFakeParent(tom));
     EXPECT_EQ(GetFakeSendMutes(tom, drums), "0");
     EXPECT_EQ(GetFakeSendMutes(hat, drums), "0");
-    EXPECT_EQ(fakeReaper.console.find("Tom"), std::string::npos) << fakeReaper.console;
+    EXPECT_EQ(fakeHost.console.find("Tom"), std::string::npos) << fakeHost.console;
 }
 
 TEST_F(ReaSolotusTest, InitKeepsTheSendToMixOfATrackThatItCannotSendToItsNewParent)
@@ -1039,14 +1039,14 @@ TEST_F(ReaSolotusTest, SoloIgnoresRoutingAsLongAsThePluginIsOn)
     EXPECT_EQ(fakeReaper.soloInPlace, 0);
     RestartFakeReaper();
     EXPECT_EQ(fakeReaper.soloInPlace, 0);
-    EXPECT_EQ(fakeReaper.console.find("solo mode"), std::string::npos) << fakeReaper.console;
+    EXPECT_EQ(fakeHost.console.find("solo mode"), std::string::npos) << fakeHost.console;
 }
 
 TEST_F(ReaSolotusTest, TellsWhenItCannotSetTheSoloMode)
 {
     fakeReaper.hasSoloInPlace = false;
     initialize();
-    EXPECT_NE(fakeReaper.console.find("solo mode"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeHost.console.find("solo mode"), std::string::npos) << fakeHost.console;
 }
 
 TEST_F(ReaSolotusTest, TellsAtOnceWhenTheListOfMutedSendsIsDamaged)
@@ -1056,13 +1056,13 @@ TEST_F(ReaSolotusTest, TellsAtOnceWhenTheListOfMutedSendsIsDamaged)
     MuteFakeTrack(kick, true);
     std::string* list = &fakeReaper.activeProject->state["ReaSolotus"]["mutedSends"];
     list->resize(list->size() - 1); // without the "#" at its end
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     SwitchFakeProject(fakeReaper.activeProject);
-    EXPECT_NE(fakeReaper.console.find("damaged"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeHost.console.find("damaged"), std::string::npos) << fakeHost.console;
 
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     SwitchFakeProject(fakeReaper.activeProject);
-    EXPECT_EQ(fakeReaper.console, "");
+    EXPECT_EQ(fakeHost.console, "");
 }
 
 TEST_F(ReaSolotusTest, InitChangesNoSendsFromTheCallbacksThatItCauses)
@@ -1092,11 +1092,11 @@ TEST_F(ReaSolotusTest, InitKeepsTheTrackSelection)
 TEST_F(ReaSolotusTest, InitTellsWhenThePluginIsOff)
 {
     initialize();
-    EXPECT_NE(fakeReaper.console.find("It is off"), std::string::npos) << fakeReaper.console;
+    EXPECT_NE(fakeHost.console.find("It is off"), std::string::npos) << fakeHost.console;
     RunFakeAction(TOGGLE_ACTION);
-    fakeReaper.console.clear();
+    fakeHost.console.clear();
     RunFakeAction(INIT_ACTION);
-    EXPECT_EQ(fakeReaper.console.find("It is off"), std::string::npos) << fakeReaper.console;
+    EXPECT_EQ(fakeHost.console.find("It is off"), std::string::npos) << fakeHost.console;
 }
 
 TEST_F(ReaSolotusTest, UnmutingADuplicateRestoresItsSends)
@@ -1401,8 +1401,8 @@ TEST_F(ReaSolotusTest, FollowsASoloBusThatIsReplaced)
 TEST_F(ReaSolotusTest, WorksWithoutTextsOfSends)
 {
     UnloadFakePlugin();
-    fakeReaper.missingFunctions.insert("GetSetTrackSendInfo_String");
-    ASSERT_EQ(LoadFakePlugin(), 1);
+    fakeHost.missingFunctions.insert("GetSetTrackSendInfo_String");
+    ASSERT_EQ(StartFakePlugin(), 1);
     initialize();
     FakeTrack* reverb = AddFakeTrack("Reverb");
     AddFakeSend(kick, reverb)->isMuted = true; // by the user
