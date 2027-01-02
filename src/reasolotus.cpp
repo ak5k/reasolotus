@@ -38,7 +38,7 @@ enum
 {
     TRACK_MUTED = 8, // as in GetTrackState()
     TRACK_SOLOED = 16,
-    GUID_LENGTH = 38
+    GUID_LENGTH = 38,
 };
 
 struct ReaSolotusState
@@ -49,13 +49,13 @@ struct ReaSolotusState
     // REAPER calls the plugin back from inside its API functions. Everything runs on its main thread, so this is enough
     // to ignore those calls.
     bool isBusy{false};
-    std::vector<MutedSend> mutedSends{}; // of listProject
+    std::vector<MutedSend> mutedSends; // of listProject
     ReaProject* listProject{};
     bool isListStale{true}; // the project may have another text than listText
     bool isListDamaged{false};
-    std::string listText{};
-    std::string loadedText{};
-    std::vector<int> ownSends{}; // the sends of one track that the plugin muted
+    std::string listText;
+    std::string loadedText;
+    std::vector<int> ownSends; // the sends of one track that the plugin muted
     ReaProject* busProject{};
     MediaTrack* mixbus{}; // of busProject, or null
     MediaTrack* solobus{};
@@ -82,12 +82,29 @@ static void SetSoloModeToIgnoreRouting()
     }
 }
 
+// REAPER returns the track as a number.
+static MediaTrack* GetTrackOfSend(MediaTrack* track, int category, int index, const char* name)
+{
+    uintptr_t address = (uintptr_t)GetTrackSendInfo_Value(track, category, index, name);
+    return (MediaTrack*)address; // NOLINT(performance-no-int-to-ptr): REAPER dictates it
+}
+
+static MediaTrack* GetSendTarget(MediaTrack* track, int sendIndex)
+{
+    return GetTrackOfSend(track, 0, sendIndex, "P_DESTTRACK");
+}
+
+static MediaTrack* GetReceiveSource(MediaTrack* track, int receiveIndex)
+{
+    return GetTrackOfSend(track, -1, receiveIndex, "P_SRCTRACK");
+}
+
 bool HasSend(MediaTrack* src, MediaTrack* dst)
 {
     bool res = false;
     for (int i = 0; i < GetTrackNumSends(src, 0); i++)
     {
-        auto* p = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(src, 0, i, "P_DESTTRACK");
+        auto* p = GetSendTarget(src, i);
         if (p == dst)
         {
             res = true;
@@ -207,7 +224,7 @@ void SanitizeSendToBus(MediaTrack* sendTrack, MediaTrack* receiveBus)
     int sendCount = GetTrackNumSends(sendTrack, 0);
     for (int i = 0; i < sendCount; i++)
     {
-        if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(sendTrack, 0, i, "P_DESTTRACK") != receiveBus)
+        if (GetSendTarget(sendTrack, i) != receiveBus)
         {
             continue;
         }
@@ -324,7 +341,7 @@ static void UpdateSolo(ReaProject* project)
     int receiveCount = GetTrackNumSends(solobus, -1);
     for (int i = 0; i < receiveCount; i++)
     {
-        MediaTrack* source = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(solobus, -1, i, "P_SRCTRACK");
+        MediaTrack* source = GetReceiveSource(solobus, i);
         bool isMonitored = (GetTrackFlags(source) & TRACK_SOLOED) != 0 || (source == mixbus && !isAnySoloed);
         if (isMonitored)
         {
@@ -345,8 +362,7 @@ static bool IsMixMonitored(ReaProject* project)
     int receiveCount = solobus ? GetTrackNumSends(solobus, -1) : 0;
     for (int i = 0; i < receiveCount; i++)
     {
-        if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(solobus, -1, i, "P_SRCTRACK") == mixbus
-            && GetTrackSendInfo_Value(solobus, -1, i, "B_MUTE") == 0)
+        if (GetReceiveSource(solobus, i) == mixbus && GetTrackSendInfo_Value(solobus, -1, i, "B_MUTE") == 0)
         {
             return true;
         }
@@ -455,11 +471,11 @@ static void LoadMutedSends(ReaProject* project)
 
 static MutedSend GetMutedSend(MediaTrack* track, int sendIndex)
 {
-    MediaTrack* target = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, sendIndex, "P_DESTTRACK");
+    MediaTrack* target = GetSendTarget(track, sendIndex);
     MutedSend send = {*GetTrackGUID(track), *GetTrackGUID(target), 0, false, false};
     for (int i = 0; i < sendIndex; i++)
     {
-        if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") == target)
+        if (GetSendTarget(track, i) == target)
         {
             send.index++;
         }
@@ -594,7 +610,7 @@ static bool SyncMutedSends(ReaProject* project, MediaTrack* track, MediaTrack* s
     int count = GetTrackNumSends(track, 0);
     for (int i = 0; i < count; i++)
     {
-        if (solobus && (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") == solobus)
+        if (solobus && GetSendTarget(track, i) == solobus)
         {
             continue;
         }
@@ -754,7 +770,7 @@ static bool HasMainSend(MediaTrack* track, MediaTrack* target, const SendChannel
     int sendCount = GetTrackNumSends(track, 0);
     for (int i = 0; i < sendCount; i++)
     {
-        if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") != target)
+        if (GetSendTarget(track, i) != target)
         {
             continue;
         }
@@ -792,7 +808,7 @@ static bool HasOutputBesidesSolo(MediaTrack* track, MediaTrack* solobus)
     int sendCount = GetTrackNumSends(track, 0);
     for (int i = 0; i < sendCount; i++)
     {
-        if ((MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(track, 0, i, "P_DESTTRACK") != solobus)
+        if (GetSendTarget(track, i) != solobus)
         {
             return true;
         }
@@ -881,7 +897,7 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
 
             for (int j = GetTrackNumSends(tr, 0) - 1; j >= 0 && hasOutput && target != mixbus; j--)
             {
-                MediaTrack* dst = (MediaTrack*)(uintptr_t)GetTrackSendInfo_Value(tr, 0, j, "P_DESTTRACK");
+                MediaTrack* dst = GetSendTarget(tr, j);
                 if (dst == mixbus)
                 {
                     RemoveTrackSend(tr, 0, j);
@@ -1029,14 +1045,14 @@ CommandHook(KbdSectionInfo* sec, const int command, const int val, const int val
     return true;
 }
 
-int ToggleActionCallback(int command_id)
+int ToggleActionCallback(int command)
 {
     if (!state)
     {
         return -1;
     }
 
-    if (command_id == state->commandId)
+    if (command == state->commandId)
     {
         return state->enabled;
     }
@@ -1044,8 +1060,8 @@ int ToggleActionCallback(int command_id)
     return -1;
 }
 
-custom_action_register_t action_registration{0, "AK5K_REASOLOTUS", "ReaSolotus", nullptr};
-custom_action_register_t action_init_registration{0, "AK5K_REASOLOTUS_INIT", "ReaSolotus Init", nullptr};
+custom_action_register_t toggleAction{0, "AK5K_REASOLOTUS", "ReaSolotus", nullptr};
+custom_action_register_t initAction{0, "AK5K_REASOLOTUS_INIT", "ReaSolotus Init", nullptr};
 
 class ReaSolotus : public IReaperControlSurface
 {
@@ -1129,11 +1145,11 @@ static void RemoveActions()
 {
     if (state->commandId > 0)
     {
-        plugin_register("-custom_action", &action_registration);
+        plugin_register("-custom_action", &toggleAction);
     }
     if (state->initCommandId > 0)
     {
-        plugin_register("-custom_action", &action_init_registration);
+        plugin_register("-custom_action", &initAction);
     }
 }
 
@@ -1144,8 +1160,8 @@ void Register()
         state = new ReaSolotusState();
     }
 
-    state->commandId = plugin_register("custom_action", &action_registration);
-    state->initCommandId = plugin_register("custom_action", &action_init_registration);
+    state->commandId = plugin_register("custom_action", &toggleAction);
+    state->initCommandId = plugin_register("custom_action", &initAction);
     if (state->commandId <= 0 || state->initCommandId <= 0)
     {
         ShowConsoleMsg("ReaSolotus did not start: another copy of it is already loaded.\n");

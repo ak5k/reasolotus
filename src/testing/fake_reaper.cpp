@@ -1,6 +1,7 @@
 #include "fake_reaper.h"
 
 #include <algorithm>
+#include <utility>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -222,6 +223,8 @@ static void FakestringToGuid(const char* text, GUID* guid)
 {
     unsigned int values[11] = {};
     *guid = {};
+    // At most 8 digits are read, so none can overflow.
+    // NOLINTNEXTLINE(bugprone-unchecked-string-to-number-conversion)
     if (sscanf(
             text,
             "{%8X-%4X-%4X-%2X%2X-%2X%2X%2X%2X%2X%2X}",
@@ -729,7 +732,7 @@ static bool FakeSetTrackSendInfo_Value(MediaTrack* handle, int category, int ind
         ADD_FAILURE() << "The fake can't set the send value " << name << " to " << value;
         return false;
     }
-    *send = changed;
+    *send = std::move(changed);
     return true;
 }
 
@@ -854,7 +857,7 @@ struct FakeFunction
 // The conversion checks the signature against the SDK.
 #define FAKE(name) {#name, (void*)static_cast<decltype(name)>(Fake##name)}
 
-static const FakeFunction functions[] = {
+static const FakeFunction FUNCTIONS[] = {
     FAKE(CountTracks),
     FAKE(CreateTrackSend),
     FAKE(EnumProjects),
@@ -896,7 +899,7 @@ void* GetFakeFunction(const char* name)
     {
         return nullptr;
     }
-    for (const FakeFunction& function : functions)
+    for (const FakeFunction& function : FUNCTIONS)
     {
         if (!strcmp(function.name, name))
         {
@@ -909,7 +912,7 @@ void* GetFakeFunction(const char* name)
 std::vector<std::string> GetFakeFunctionNames()
 {
     std::vector<std::string> names;
-    for (const FakeFunction& function : functions)
+    for (const FakeFunction& function : FUNCTIONS)
     {
         names.push_back(function.name);
     }
@@ -1248,7 +1251,11 @@ bool HasFakeSendValidChannels(const FakeSend* send)
     int sourceOffset = send->sourceChannels & 1023;
     int targetOffset = send->targetChannels & 1023;
     bool isMixedToMono = (send->targetChannels & 1024) != 0;
-    int targetCount = isMixedToMono ? 1 : count == 1 ? 2 : count;
+    int targetCount = count == 1 ? 2 : count;
+    if (isMixedToMono)
+    {
+        targetCount = 1;
+    }
     return count > 0
         && sourceOffset + count <= send->source->channelCount
         && targetOffset + targetCount <= send->target->channelCount;

@@ -7,7 +7,7 @@
 
 class ReaSolotusTest : public testing::Test
 {
-public:
+protected:
     void SetUp() override
     {
         ResetFakeReaper();
@@ -30,13 +30,13 @@ public:
         ASSERT_TRUE(solo);
     }
 
-    FakeProject* project()
+    static FakeProject* project()
     {
         return fakeReaper.activeProject;
     }
 
     // Saves and closes the active project, and leaves an empty one.
-    std::unique_ptr<FakeProject> closeProject()
+    static std::unique_ptr<FakeProject> closeProject()
     {
         FakeProject* saved = fakeReaper.activeProject;
         OpenFakeProject();
@@ -549,6 +549,7 @@ TEST_F(ReaSolotusTest, IgnoresGarbageInTheListOfMutedSends)
 TEST_F(ReaSolotusTest, RemembersTheMutedSendsOfManyTracks)
 {
     std::vector<FakeTrack*> tracks;
+    tracks.reserve(40);
     for (int i = 0; i < 40; i++)
     {
         tracks.push_back(AddFakeTrack("Track"));
@@ -581,6 +582,7 @@ TEST_F(ReaSolotusTest, RemembersTheMutedSendsOfAnotherTab)
     FakeProject* first = fakeReaper.activeProject;
     FakeTrack* firstMix = mix;
     std::vector<FakeTrack*> tracks;
+    tracks.reserve(40);
     OpenFakeProject();
     for (int i = 0; i < 40; i++)
     {
