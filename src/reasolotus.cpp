@@ -50,10 +50,10 @@ enum
 };
 
 // All that the plugin keeps. Register() makes it, before REAPER can call anything else.
-class ReaSolotusState
+class State
 {
 public:
-    ReaSolotusState();
+    State();
 
     int commandId{-1};
     int initCommandId{-1};
@@ -79,7 +79,7 @@ public:
 };
 
 // What REAPER calls must not use the heap.
-ReaSolotusState::ReaSolotusState()
+State::State()
 {
     mutedSends.reserve(RESERVED_SEND_COUNT);
     listText.reserve(RESERVED_LIST_SIZE);
@@ -90,7 +90,7 @@ ReaSolotusState::ReaSolotusState()
     failedTracks.reserve(RESERVED_NAMES_SIZE);
 }
 
-static std::unique_ptr<ReaSolotusState> state;
+static std::unique_ptr<State> state;
 
 // REAPER doesn't save this, so it is needed after every start. Solo in place would mute the other tracks in Mix, too.
 static void SetSoloModeToIgnoreRouting()
@@ -1193,7 +1193,7 @@ void Register()
 {
     if (!state)
     {
-        state = std::make_unique<ReaSolotusState>();
+        state = std::make_unique<State>();
     }
 
     state->commandId = plugin_register("custom_action", &toggleAction);
