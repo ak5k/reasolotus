@@ -18,7 +18,7 @@
 // More than in a large project. What is not enough grows.
 #define RESERVED_TRACK_COUNT 4096
 #define RESERVED_SEND_COUNT  4096
-#define RESERVED_LIST_SIZE   (RESERVED_SEND_COUNT * 90) // with the two GUIDs of each send
+#define RESERVED_LIST_SIZE   (512 * 1024) // for that many sends with their two GUIDs, as a power of 2
 #define RESERVED_NAMES_SIZE  (64 * 1024)
 
 namespace reasolotus
