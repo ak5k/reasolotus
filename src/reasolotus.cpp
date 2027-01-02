@@ -1,6 +1,7 @@
 #include "reasolotus.h"
 
 #include <algorithm>
+#include <memory>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string>
@@ -48,8 +49,12 @@ enum
     GUID_LENGTH = 38,
 };
 
-struct ReaSolotusState
+// All that the plugin keeps. Register() makes it, before REAPER can call anything else.
+class ReaSolotusState
 {
+public:
+    ReaSolotusState();
+
     int commandId{-1};
     int initCommandId{-1};
     int enabled{0};
@@ -73,7 +78,19 @@ struct ReaSolotusState
     ReaSolotus* csurf{};
 };
 
-ReaSolotusState* state{};
+// What REAPER calls must not use the heap.
+ReaSolotusState::ReaSolotusState()
+{
+    mutedSends.reserve(RESERVED_SEND_COUNT);
+    listText.reserve(RESERVED_LIST_SIZE);
+    loadedText.reserve(RESERVED_LIST_SIZE);
+    ownSends.reserve(RESERVED_SEND_COUNT);
+    selectedTracks.reserve(RESERVED_TRACK_COUNT);
+    unroutedTracks.reserve(RESERVED_NAMES_SIZE);
+    failedTracks.reserve(RESERVED_NAMES_SIZE);
+}
+
+static std::unique_ptr<ReaSolotusState> state;
 
 // REAPER doesn't save this, so it is needed after every start. Solo in place would mute the other tracks in Mix, too.
 static void SetSoloModeToIgnoreRouting()
@@ -1172,24 +1189,11 @@ static void RemoveActions()
     }
 }
 
-// What REAPER calls must not use the heap.
-static void ReserveMemory()
-{
-    state->mutedSends.reserve(RESERVED_SEND_COUNT);
-    state->listText.reserve(RESERVED_LIST_SIZE);
-    state->loadedText.reserve(RESERVED_LIST_SIZE);
-    state->ownSends.reserve(RESERVED_SEND_COUNT);
-    state->selectedTracks.reserve(RESERVED_TRACK_COUNT);
-    state->unroutedTracks.reserve(RESERVED_NAMES_SIZE);
-    state->failedTracks.reserve(RESERVED_NAMES_SIZE);
-}
-
 void Register()
 {
     if (!state)
     {
-        state = new ReaSolotusState();
-        ReserveMemory();
+        state = std::make_unique<ReaSolotusState>();
     }
 
     state->commandId = plugin_register("custom_action", &toggleAction);
@@ -1198,8 +1202,7 @@ void Register()
     {
         ShowConsoleMsg("ReaSolotus did not start: another copy of it is already loaded.\n");
         RemoveActions();
-        delete state;
-        state = nullptr;
+        state.reset();
         return;
     }
 
@@ -1229,8 +1232,7 @@ void Unregister()
     RemoveActions();
 
     delete state->csurf;
-    delete state;
-    state = nullptr;
+    state.reset();
 }
 
 } // namespace reasolotus
