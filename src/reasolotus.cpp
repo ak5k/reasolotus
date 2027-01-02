@@ -10,9 +10,16 @@
 #include <WDL/wdltypes.h>
 
 #include <reaper_plugin_functions.h>
+#include <realtime_check.h>
 
 #define EXTNAME     "ReaSolotus"
 #define SEND_MARKER "P_EXT:ReaSolotus_mutedBy"
+
+// More than in a large project. What is not enough grows.
+#define RESERVED_TRACK_COUNT 4096
+#define RESERVED_SEND_COUNT  4096
+#define RESERVED_LIST_SIZE   (RESERVED_SEND_COUNT * 90) // with the two GUIDs of each send
+#define RESERVED_NAMES_SIZE  (64 * 1024)
 
 namespace reasolotus
 {
@@ -55,7 +62,10 @@ struct ReaSolotusState
     bool isListDamaged{false};
     std::string listText;
     std::string loadedText;
-    std::vector<int> ownSends; // the sends of one track that the plugin muted
+    std::vector<int> ownSends;               // the sends of one track that the plugin muted
+    std::vector<MediaTrack*> selectedTracks; // these three only for Initialize()
+    std::string unroutedTracks;
+    std::string failedTracks;
     ReaProject* busProject{};
     MediaTrack* mixbus{}; // of busProject, or null
     MediaTrack* solobus{};
@@ -829,8 +839,10 @@ static void Organize(MediaTrack* mixbus, MediaTrack* solobus, bool isMixNew, boo
     bool folderFound = false;
     int trackCount = GetNumTracks();
     bool keepsFolders = false;
-    std::string unroutedTracks;
-    std::string failedTracks;
+    std::string& unroutedTracks = state->unroutedTracks;
+    std::string& failedTracks = state->failedTracks;
+    unroutedTracks.clear();
+    failedTracks.clear();
 
     for (int i = 0; i < trackCount; i++)
     {
@@ -965,7 +977,8 @@ void Initialize()
     Undo_BeginBlock();
     PreventUIRefresh(1);
 
-    std::vector<MediaTrack*> selectedTracks; // CreateBus() changes the selection
+    std::vector<MediaTrack*>& selectedTracks = state->selectedTracks; // CreateBus() changes the selection
+    selectedTracks.clear();
     for (int i = 0; i < CountTracks(nullptr); i++)
     {
         if (GetMediaTrackInfo_Value(GetTrack(nullptr, i), "I_SELECTED") > 0)
@@ -1013,8 +1026,14 @@ void Initialize()
     }
 }
 
-static bool
-CommandHook(KbdSectionInfo* sec, const int command, const int val, const int valhw, const int relmode, HWND hwnd)
+static bool CommandHook(
+    KbdSectionInfo* sec,
+    const int command,
+    const int val,
+    const int valhw,
+    const int relmode,
+    HWND hwnd
+) REALTIME_CHECKED
 {
     (void)sec;
     (void)valhw;
@@ -1045,7 +1064,7 @@ CommandHook(KbdSectionInfo* sec, const int command, const int val, const int val
     return true;
 }
 
-int ToggleActionCallback(int command)
+int ToggleActionCallback(int command) REALTIME_CHECKED
 {
     if (!state)
     {
@@ -1066,23 +1085,23 @@ custom_action_register_t initAction{0, "AK5K_REASOLOTUS_INIT", "ReaSolotus Init"
 class ReaSolotus : public IReaperControlSurface
 {
 public:
-    const char* GetTypeString() override
+    const char* GetTypeString() REALTIME_CHECKED override
     {
         return "REASOLOTUS";
     }
 
-    const char* GetDescString() override
+    const char* GetDescString() REALTIME_CHECKED override
     {
         return "ReaSolotus";
     }
 
-    const char* GetConfigString() override
+    const char* GetConfigString() REALTIME_CHECKED override
     {
         return "";
     }
 
     // Also comes with every change of the active project.
-    void SetTrackListChange() override
+    void SetTrackListChange() REALTIME_CHECKED override
     {
         if (!state)
         {
@@ -1097,7 +1116,7 @@ public:
         }
     }
 
-    void SetSurfaceSolo(MediaTrack* trackid, bool solo) override
+    void SetSurfaceSolo(MediaTrack* trackid, bool solo) REALTIME_CHECKED override
     {
         if (!state || state->isBusy || trackid != GetMasterTrack(nullptr))
         {
@@ -1116,7 +1135,7 @@ public:
         state->isBusy = false;
     }
 
-    void SetSurfaceMute(MediaTrack* trackid, bool mute) override
+    void SetSurfaceMute(MediaTrack* trackid, bool mute) REALTIME_CHECKED override
     {
         if (!state || state->isBusy || trackid == GetMasterTrack(nullptr))
         {
@@ -1153,11 +1172,24 @@ static void RemoveActions()
     }
 }
 
+// What REAPER calls must not use the heap.
+static void ReserveMemory()
+{
+    state->mutedSends.reserve(RESERVED_SEND_COUNT);
+    state->listText.reserve(RESERVED_LIST_SIZE);
+    state->loadedText.reserve(RESERVED_LIST_SIZE);
+    state->ownSends.reserve(RESERVED_SEND_COUNT);
+    state->selectedTracks.reserve(RESERVED_TRACK_COUNT);
+    state->unroutedTracks.reserve(RESERVED_NAMES_SIZE);
+    state->failedTracks.reserve(RESERVED_NAMES_SIZE);
+}
+
 void Register()
 {
     if (!state)
     {
         state = new ReaSolotusState();
+        ReserveMemory();
     }
 
     state->commandId = plugin_register("custom_action", &toggleAction);
